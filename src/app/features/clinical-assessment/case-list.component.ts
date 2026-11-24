@@ -3,6 +3,7 @@ import { Router, RouterLink } from '@angular/router';
 import { CaseListItem, PendingType } from '../../core/models/case.model';
 import { CaseCardComponent } from './case-card.component';
 import { CasesService } from './cases.service';
+import { SECTIONS, Section, sectionOf } from './sections';
 import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
 import { ZardFormImports } from 'Common-UI/v2/ui/form';
 import { ZardSelectImports } from 'Common-UI/v2/ui/select';
@@ -26,6 +27,10 @@ type Sort = 'oldest' | 'newest' | 'name';
 export class CaseListComponent {
   private readonly service = inject(CasesService);
   private readonly router = inject(Router);
+
+  /** Route data: which Home card this list was opened from. */
+  readonly section = input<Section>('all');
+  protected readonly def = computed(() => SECTIONS[sectionOf(this.section())]);
 
   readonly tab = input<string | undefined>(undefined);
   readonly type = input<string | undefined>(undefined);
@@ -92,7 +97,7 @@ export class CaseListComponent {
     this.loadFailed.set(false);
     this.items.set(null);
     this.service.list().subscribe({
-      next: (list) => this.items.set(list),
+      next: (list) => this.items.set(list.filter(this.def().include)),
       error: () => this.loadFailed.set(true),
     });
   }

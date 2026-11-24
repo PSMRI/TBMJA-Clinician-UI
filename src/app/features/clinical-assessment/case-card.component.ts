@@ -11,7 +11,7 @@ import { ChipTone, StatusChipComponent } from '../../shared/components/status-ch
   imports: [RouterLink, DatePipe, StatusChipComponent],
   template: `
     <a
-      [routerLink]="['/clinical-assessment', item().id]"
+      [routerLink]="[basePath(), item().id]"
       class="block rounded-lg border bg-card p-4 shadow-sm transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
     >
       <div class="flex flex-wrap items-start justify-between gap-2">
@@ -72,6 +72,8 @@ import { ChipTone, StatusChipComponent } from '../../shared/components/status-ch
 })
 export class CaseCardComponent {
   readonly item = input.required<CaseListItem>();
+  /** List section the card belongs to, so opening it stays inside that section. */
+  readonly basePath = input('/clinical-assessment');
 
   /** PRD: hide the number when the backend default 9999999999 is stored. */
   protected readonly showPhone = computed(

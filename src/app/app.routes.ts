@@ -28,23 +28,31 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/dashboard/dashboard.component').then((m) => m.DashboardComponent),
       },
-      {
-        path: 'clinical-assessment',
-        title: 'Clinical Assessment',
-        loadComponent: () =>
-          import('./features/clinical-assessment/case-list.component').then(
-            (m) => m.CaseListComponent,
-          ),
-      },
-      {
-        path: 'clinical-assessment/:id',
-        title: 'Beneficiary assessment',
-        canDeactivate: [unsavedChangesGuard],
-        loadComponent: () =>
-          import('./features/clinical-assessment/case-detail.component').then(
-            (m) => m.CaseDetailComponent,
-          ),
-      },
+      ...(['all', 'cxr'] as const).flatMap((section) => {
+        const path = section === 'cxr' ? 'cxr-assessment' : 'clinical-assessment';
+        const title = section === 'cxr' ? 'CXR Assessment' : 'Clinical Assessment';
+        return [
+          {
+            path,
+            title,
+            data: { section }, // bound to the component's `section` input
+            loadComponent: () =>
+              import('./features/clinical-assessment/case-list.component').then(
+                (m) => m.CaseListComponent,
+              ),
+          },
+          {
+            path: `${path}/:id`,
+            title: 'Beneficiary assessment',
+            data: { section },
+            canDeactivate: [unsavedChangesGuard],
+            loadComponent: () =>
+              import('./features/clinical-assessment/case-detail.component').then(
+                (m) => m.CaseDetailComponent,
+              ),
+          },
+        ];
+      }),
     ],
   },
   { path: '**', redirectTo: 'home' },

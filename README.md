@@ -35,7 +35,7 @@ npm run build      # production
 
 Flow: **Home > Clinical Assessment card > Line listing (Pending / Completed) > Beneficiary card > Clinical Summary > Start Assessment.**
 
-- **Home** - the Clinical Assessment card (badge = Pending + Completed) and the Dashboard tab only.
+- **Home** - two cards (badge = Pending + Completed): **Clinical Assessment** (all referred beneficiaries) and **CXR Assessment** (only those whose CXR image is available, `/cxr-assessment`), plus the Dashboard tab. Both open the same list / detail / assessment screens; sections are defined in `features/clinical-assessment/sections.ts` (add a section there + a route entry to add another card).
 - **Line listing** - tabs *Pending* (sub-tabs *Initial* / *Re-review*) and *Completed*; sort by Date listed (oldest / newest) or Name A-Z. Default order: Pending oldest first, Completed newest first. Tab, sub-tab and sort live in the URL.
 - **Beneficiary card** - name, age/gender, AMRIT ID, Nikshay ID (if any), HoF/Father/Husband, phone (hidden when `9999999999`), village + area type, and result chips for TB Symptoms / CXR / NAAT.
 - **Beneficiary screen** - three collapsible sections:

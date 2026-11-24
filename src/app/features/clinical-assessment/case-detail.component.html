@@ -1,5 +1,5 @@
-<a routerLink="/clinical-assessment" class="text-sm text-primary hover:underline"
-  >← Back to Clinical Assessment</a
+<a [routerLink]="def().path" class="text-sm text-primary hover:underline"
+  >← Back to {{ def().title }}</a
 >
 
 @if (loadFailed()) {

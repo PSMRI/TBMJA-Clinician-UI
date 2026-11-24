@@ -17,6 +17,7 @@ import { CollapsibleSectionComponent } from '../../shared/components/collapsible
 import { AssessmentFormComponent } from './assessment-form.component';
 import { describeRouting } from './assessment-routing.util';
 import { CasesService } from './cases.service';
+import { SECTIONS, Section, sectionOf } from './sections';
 import { ClinicalSummaryComponent } from './clinical-summary.component';
 import { DiagnosticsComponent } from './diagnostics.component';
 import { KnowledgeBaseService } from './knowledge-base.service';
@@ -44,6 +45,9 @@ import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
 export class CaseDetailComponent implements HasUnsavedChanges {
   /** Route param `:id`. */
   readonly id = input.required<string>();
+  /** Route data: the list section this beneficiary was opened from (Back / post-submit return there). */
+  readonly section = input<Section>('all');
+  protected readonly def = computed(() => SECTIONS[sectionOf(this.section())]);
 
   private readonly service = inject(CasesService);
   private readonly kb = inject(KnowledgeBaseService);
@@ -139,7 +143,7 @@ export class CaseDetailComponent implements HasUnsavedChanges {
             const routing = res.routing;
             toast.success(routing ? describeRouting(routing) : 'Assessment submitted');
             const done = routing?.status === 'completed';
-            this.router.navigate(['/clinical-assessment'], {
+            this.router.navigate([this.def().path], {
               queryParams: done ? { tab: 'completed' } : { tab: 'pending', type: 're-review' },
             });
           },

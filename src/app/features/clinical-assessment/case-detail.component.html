@@ -1,0 +1,104 @@
+<a routerLink="/clinical-assessment" class="text-sm text-primary hover:underline"
+  >← Back to Clinical Assessment</a
+>
+
+@if (loadFailed()) {
+  <div class="mt-6 rounded-lg border bg-card p-8 text-center" role="alert">
+    <p class="text-sm text-muted-foreground">Couldn't load this beneficiary.</p>
+    <button type="button" z-button class="mt-3" (click)="load()">Retry</button>
+  </div>
+} @else if (c(); as x) {
+  <div
+    class="mt-3 mb-4 flex flex-wrap items-center gap-x-8 gap-y-3 rounded-lg border bg-card px-5 py-4 text-sm"
+  >
+    <div>
+      <p class="text-lg font-semibold leading-tight">{{ x.name }}</p>
+      <p class="text-xs text-muted-foreground">
+        {{ x.age }} yrs / {{ x.gender }}{{ x.pregnant ? ' · Pregnant' : '' }}
+      </p>
+    </div>
+    <div>
+      <p class="text-xs text-muted-foreground">AMRIT ID</p>
+      {{ x.amritId }}
+    </div>
+    @if (x.nikshayId) {
+      <div>
+        <p class="text-xs text-muted-foreground">Nikshay ID</p>
+        {{ x.nikshayId }}
+      </div>
+    }
+    <div>
+      <p class="text-xs text-muted-foreground">{{ x.guardianRelation }}</p>
+      {{ x.guardianName }}
+    </div>
+    @if (showPhone()) {
+      <div>
+        <p class="text-xs text-muted-foreground">Phone</p>
+        {{ x.phone }}
+      </div>
+    }
+    <div>
+      <p class="text-xs text-muted-foreground">Area</p>
+      {{ x.village }} · {{ x.areaType }}
+    </div>
+
+    <div class="ml-auto flex items-center gap-3">
+      <span
+        class="rounded-full px-2.5 py-0.5 text-xs font-medium"
+        [class]="
+          x.status === 'pending' ? 'bg-warning/15 text-warning' : 'bg-success/15 text-success'
+        "
+      >
+        {{
+          x.status === 'pending'
+            ? x.pendingType === 're-review'
+              ? 'Pending · Re-review'
+              : 'Pending · Initial'
+            : 'Completed'
+        }}
+      </span>
+      @if (action(); as a) {
+        <button type="button" z-button (click)="start()">{{ a }}</button>
+      }
+    </div>
+  </div>
+
+  <div class="grid gap-4">
+    <app-collapsible-section title="Clinical Summary" [(open)]="summaryOpen">
+      <app-clinical-summary [c]="x" />
+    </app-collapsible-section>
+
+    <app-collapsible-section title="Diagnostics and CXR image viewer" [(open)]="diagnosticsOpen">
+      <app-diagnostics [c]="x" />
+    </app-collapsible-section>
+
+    <div id="assessment">
+      <app-collapsible-section
+        title="Clinical Assessment Form"
+        [(open)]="formOpen"
+        [keepAlive]="x.status === 'pending'"
+      >
+        @if (x.status === 'completed') {
+          <p class="mb-3 rounded-md bg-success/10 px-3 py-2 text-sm text-success">
+            Assessment completed{{ x.outcome ? ' — ' + outcomeLabels[x.outcome] : '' }}. It is
+            read-only.
+          </p>
+          <app-previous-visits [assessments]="x.assessments" />
+        } @else if (auth.user(); as user) {
+          <app-assessment-form
+            [case]="x"
+            [specialist]="user"
+            [saving]="saving()"
+            (submitted)="submit($event)"
+            (drafted)="saveDraft($event)"
+            (closed)="closeForm()"
+          />
+        }
+      </app-collapsible-section>
+    </div>
+  </div>
+} @else {
+  <div class="mt-6 rounded-lg border bg-card p-8 text-center text-sm text-muted-foreground">
+    Loading beneficiary…
+  </div>
+}

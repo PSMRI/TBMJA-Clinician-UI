@@ -1,0 +1,23 @@
+/* App-level base only. Theme tokens + Tailwind live in tailwind.css (same file as MMU-UI so all
+   AMRIT apps look and behave alike); components come from Common-UI/v2/ui. */
+@layer base {
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family:
+      system-ui,
+      -apple-system,
+      'Segoe UI',
+      Roboto,
+      'Helvetica Neue',
+      sans-serif;
+  }
+}
+
+/* Info-style dialog headers (Common-UI ZardDialog `zStatus: 'info'`) use the --info token, which
+   MMU-UI's token set defines as cyan. Here info dialogs follow the brand blue so the header
+   matches the primary action button. Overridden at app level; Common-UI is not modified. */
+:root {
+  --info: var(--primary);
+  --info-foreground: var(--primary-foreground);
+}

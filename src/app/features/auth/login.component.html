@@ -1,0 +1,87 @@
+<div class="grid min-h-screen w-full lg:grid-cols-2">
+  <div
+    class="relative hidden flex-col items-center justify-center gap-4 bg-primary p-10 text-primary-foreground lg:flex"
+  >
+    <div
+      class="grid size-16 place-items-center rounded-2xl bg-white text-2xl font-bold text-primary shadow-lg"
+    >
+      Rx
+    </div>
+    <div class="text-center">
+      <p class="text-3xl font-semibold tracking-tight">AMRIT Clinical Specialist</p>
+      <p class="mt-2 max-w-xs text-sm text-primary-foreground/80">
+        Review referred beneficiaries and record your clinical assessment.
+      </p>
+    </div>
+  </div>
+
+  <div class="flex min-h-screen flex-col items-center justify-center bg-muted p-6 md:p-10">
+    <div class="w-full max-w-sm rounded-lg border bg-card p-6 shadow-sm">
+      <h1 class="text-center text-xl font-semibold">Sign in</h1>
+      <p class="mt-1 text-center text-sm text-muted-foreground">
+        Sign in to your account to continue
+      </p>
+
+      <form class="mt-6 grid gap-5" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+        <z-form-field>
+          <label z-form-label for="userName">User name</label>
+          <z-form-control>
+            <input
+              id="userName"
+              z-input
+              class="w-full"
+              type="text"
+              formControlName="userName"
+              autocomplete="username"
+              #userNameInput
+              [attr.aria-invalid]="form.controls.userName.touched && form.controls.userName.invalid"
+            />
+          </z-form-control>
+          @if (form.controls.userName.touched && form.controls.userName.invalid) {
+            <z-form-message zType="error">User name is required.</z-form-message>
+          }
+        </z-form-field>
+
+        <z-form-field>
+          <label z-form-label for="password">Password</label>
+          <z-form-control>
+            <div class="relative">
+              <input
+                id="password"
+                z-input
+                class="w-full pr-16"
+                [type]="showPassword() ? 'text' : 'password'"
+                formControlName="password"
+                autocomplete="current-password"
+                [attr.aria-invalid]="
+                  form.controls.password.touched && form.controls.password.invalid
+                "
+              />
+              <button
+                type="button"
+                class="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-primary"
+                (click)="showPassword.set(!showPassword())"
+                [attr.aria-pressed]="showPassword()"
+              >
+                {{ showPassword() ? 'Hide' : 'Show' }}
+              </button>
+            </div>
+          </z-form-control>
+          @if (form.controls.password.touched && form.controls.password.invalid) {
+            <z-form-message zType="error">Password is required.</z-form-message>
+          }
+        </z-form-field>
+
+        <button type="submit" z-button zFull [zDisabled]="submitting()">
+          {{ submitting() ? 'Signing in…' : 'Sign in' }}
+        </button>
+      </form>
+
+      @if (showDemoHint) {
+        <p class="mt-5 rounded-md bg-accent p-3 text-xs text-muted-foreground">
+          Demo login — user: <b>doctor</b> · password: <b>Doctor&#64;123</b>
+        </p>
+      }
+    </div>
+  </div>
+</div>

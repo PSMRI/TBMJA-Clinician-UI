@@ -9,7 +9,13 @@ import {
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { toast } from 'ngx-sonner';
-import { AssessmentPayload, Case, NO_PHONE, OUTCOME_LABELS } from '../../core/models/case.model';
+import {
+  AssessmentPayload,
+  Case,
+  ImageAnnotation,
+  NO_PHONE,
+  OUTCOME_LABELS,
+} from '../../core/models/case.model';
 import { HasUnsavedChanges } from '../../core/guards/unsaved-changes.guard';
 import { AuthService } from '../../core/services/auth.service';
 import { ConfirmationService } from '../../core/services/confirmation.service';
@@ -59,6 +65,9 @@ export class CaseDetailComponent implements HasUnsavedChanges {
   protected readonly c = signal<Case | null>(null);
   protected readonly loadFailed = signal(false);
   protected readonly saving = signal(false);
+  protected readonly savingAnnotations = signal(false);
+  /** The viewer has marks / comments that are not saved yet. */
+  protected readonly annotationsDirty = signal(false);
 
   protected readonly summaryOpen = signal(true);
   protected readonly diagnosticsOpen = signal(true);
@@ -89,7 +98,7 @@ export class CaseDetailComponent implements HasUnsavedChanges {
   }
 
   hasUnsavedChanges(): boolean {
-    return !!this.form()?.hasUnsavedChanges();
+    return !!this.form()?.hasUnsavedChanges() || this.annotationsDirty();
   }
 
   protected start(): void {
@@ -102,6 +111,23 @@ export class CaseDetailComponent implements HasUnsavedChanges {
   protected closeForm(): void {
     this.formOpen.set(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  protected saveAnnotations(annotations: ImageAnnotation[]): void {
+    const c = this.c();
+    if (!c) return;
+    this.savingAnnotations.set(true);
+    this.service.saveAnnotations(c.id, annotations).subscribe({
+      next: (saved) => {
+        this.savingAnnotations.set(false);
+        this.c.set({ ...c, annotations: saved });
+        toast.success('Annotations saved');
+      },
+      error: () => {
+        this.savingAnnotations.set(false);
+        this.confirmation.alert('The annotations could not be saved. Please try again.', 'error');
+      },
+    });
   }
 
   protected saveDraft(payload: AssessmentPayload): void {

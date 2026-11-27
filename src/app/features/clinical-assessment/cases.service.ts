@@ -3,7 +3,13 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../../core/models/api.model';
-import { Case, CaseListItem, SubmitRequest, SubmitResult } from '../../core/models/case.model';
+import {
+  Case,
+  CaseListItem,
+  ImageAnnotation,
+  SubmitRequest,
+  SubmitResult,
+} from '../../core/models/case.model';
 
 /** Unwraps the AMRIT envelope; throws on non-200 business codes. */
 export function unwrap<T>(res: ApiResponse<T>): T {
@@ -30,6 +36,13 @@ export class CasesService {
   submit(id: string, body: SubmitRequest): Observable<SubmitResult> {
     return this.http
       .post<ApiResponse<SubmitResult>>(`${this.base}/${id}/assessment`, body)
+      .pipe(map(unwrap));
+  }
+
+  /** Replaces the marks + comments saved on this beneficiary's CXR. Independent of the assessment form. */
+  saveAnnotations(id: string, annotations: ImageAnnotation[]): Observable<ImageAnnotation[]> {
+    return this.http
+      .post<ApiResponse<ImageAnnotation[]>>(`${this.base}/${id}/annotations`, { annotations })
       .pipe(map(unwrap));
   }
 }

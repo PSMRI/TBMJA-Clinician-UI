@@ -1,48 +1,158 @@
+import { DatePipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
   ElementRef,
+  HostListener,
+  computed,
   effect,
   inject,
   input,
+  output,
   signal,
   untracked,
   viewChild,
-  HostListener,
 } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
+import { ZardInputDirective } from 'Common-UI/v2/ui/input';
 import { ErrorStateService } from '../../../core/error/error-state.service';
-import { CornerstoneEngine, ViewerHandle } from './cornerstone-engine.service';
+import { ImageAnnotation, MAX_ANNOTATION_COMMENT_LENGTH } from '../../../core/models/case.model';
+import {
+  CornerstoneEngine,
+  ViewerAnnotationEvent,
+  ViewerHandle,
+  ViewerShape,
+} from './cornerstone-engine.service';
 import { DEFAULT_PRIMARY_TOOL, enabledTools } from './viewer-tools';
+
+const POPOVER_W = 300;
+const POPOVER_H = 220;
+
+const TOOL_LABEL: Record<string, string> = {
+  RectangleROI: 'Box',
+  EllipticalROI: 'Oval',
+  ArrowAnnotate: 'Arrow',
+};
+
+interface Meta {
+  comment: string;
+  author: string;
+  updatedAt: string;
+}
+
+interface Popover {
+  uid: string;
+  /** new: just drawn (Cancel discards the mark) · edit: existing, editable · view: read-only */
+  mode: 'new' | 'edit' | 'view';
+  text: string;
+}
+
+const pointsOf = (s: ViewerShape): number[] =>
+  ((s.data as { handles?: { points?: number[][] } }).handles?.points ?? [])
+    .flat()
+    .map((n) => Math.round(n * 100) / 100);
 
 /**
  * Reusable DICOM viewport + toolbar. Give it a DICOM URL and it renders it.
- * Toolbar contents come from the tool registry, so annotation tools appear
- * automatically once enabled (see viewer-tools.ts).
+ * With `canAnnotate`, the doctor can mark regions (box / oval / arrow), comment on each,
+ * and save them; saved marks come back in through `annotations` and are redrawn.
  */
 @Component({
-  imports: [ZardButtonComponent],
+  imports: [ZardButtonComponent, ZardInputDirective, FormsModule, DatePipe],
   selector: 'app-dicom-viewer',
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './dicom-viewer.component.html',
 })
 export class DicomViewerComponent {
   readonly dicomUrl = input.required<string>();
+  /** Saved marks + comments to draw on load. */
+  readonly annotations = input<ImageAnnotation[]>([]);
+  readonly canAnnotate = input(false);
+  /** Name stamped on new comments. */
+  readonly author = input('');
+  readonly saving = input(false);
+  /** The doctor pressed "Save annotations". The parent persists and then feeds the result back via `annotations`. */
+  readonly annotationsSave = output<ImageAnnotation[]>();
+  /** True while there are marks / comments that are not saved yet. */
+  readonly dirtyChange = output<boolean>();
 
-  protected readonly tools = enabledTools();
+  protected readonly maxLength = MAX_ANNOTATION_COMMENT_LENGTH;
+  protected readonly toolLabel = TOOL_LABEL;
+  protected readonly tools = computed(() =>
+    enabledTools().filter((t) => t.kind !== 'annotation' || this.canAnnotate()),
+  );
   protected readonly activeTool = signal(DEFAULT_PRIMARY_TOOL);
   protected readonly inverted = signal(false);
   protected readonly status = signal<'loading' | 'ready' | 'error'>('loading');
+  protected readonly fullscreen = signal(false);
+  protected readonly panelOpen = signal(false);
+  protected readonly popover = signal<Popover | null>(null);
+
+  private readonly shapes = signal<ViewerShape[]>([]);
+  private readonly meta = signal<Record<string, Meta>>({});
+  /** uids in creation order - gives each mark a stable number. */
+  private readonly order = signal<string[]>([]);
+  private readonly renderTick = signal(0);
+  private readonly areaSize = signal({ w: 0, h: 0 });
+  private readonly savedFingerprint = signal('[]');
 
   private readonly shell = viewChild.required<ElementRef<HTMLDivElement>>('shell');
-  protected readonly fullscreen = signal(false);
-
+  private readonly area = viewChild.required<ElementRef<HTMLDivElement>>('area');
   private readonly host = viewChild.required<ElementRef<HTMLDivElement>>('viewport');
   private readonly engine = inject(CornerstoneEngine);
   private readonly errors = inject(ErrorStateService);
   private handle: ViewerHandle | null = null;
+  private offRender: (() => void) | null = null;
+  private offShapes: (() => void) | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+  private restored = false;
   private generation = 0;
+
+  /** Marks that have a comment (a freshly drawn one only counts once its comment is saved). */
+  protected readonly items = computed(() => {
+    this.renderTick();
+    const shapes = this.shapes();
+    const meta = this.meta();
+    return this.order()
+      .map((uid, i) => {
+        const shape = shapes.find((s) => s.annotationUID === uid);
+        if (!shape) return null;
+        const anchor = this.status() === 'ready' ? this.handle?.shapeAnchor(uid) : null;
+        return {
+          uid,
+          n: i + 1,
+          shape,
+          kind: TOOL_LABEL[shape.metadata.toolName] ?? 'Mark',
+          meta: meta[uid] ?? null,
+          pos: anchor ? { x: anchor[0], y: anchor[1] } : null,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+  });
+  protected readonly savedItems = computed(() => this.items().filter((i) => i.meta));
+
+  protected readonly dirty = computed(
+    () =>
+      this.fingerprint(this.savedItems().map((i) => this.toAnnotation(i))) !==
+      this.savedFingerprint(),
+  );
+
+  protected readonly popoverItem = computed(() => {
+    const p = this.popover();
+    return p ? (this.items().find((i) => i.uid === p.uid) ?? null) : null;
+  });
+  protected readonly popoverStyle = computed(() => {
+    const pos = this.popoverItem()?.pos;
+    if (!pos) return null;
+    const { w, h } = this.areaSize();
+    return {
+      left: `${Math.max(8, Math.min(pos.x, w - POPOVER_W - 8))}px`,
+      top: `${Math.max(8, Math.min(pos.y + 30, h - POPOVER_H - 8))}px`,
+      width: `${POPOVER_W}px`,
+    };
+  });
 
   constructor() {
     effect(() => {
@@ -50,8 +160,22 @@ export class DicomViewerComponent {
       const el = this.host().nativeElement;
       untracked(() => void this.load(el, url));
     });
+
+    // Draw the saved marks once the image is up (not again after a save - they're already there).
+    effect(() => {
+      const ready = this.status() === 'ready';
+      const saved = this.annotations();
+      untracked(() => {
+        this.savedFingerprint.set(this.fingerprint(saved));
+        if (ready && !this.restored) this.restore(saved);
+      });
+    });
+
+    effect(() => this.dirtyChange.emit(this.dirty()));
+
     inject(DestroyRef).onDestroy(() => {
       this.generation++;
+      this.detach();
       this.handle?.destroy();
     });
   }
@@ -76,6 +200,7 @@ export class DicomViewerComponent {
   protected select(id: string): void {
     this.activeTool.set(id);
     this.handle?.setPrimaryTool(id);
+    this.closePopover();
   }
 
   protected invert(): void {
@@ -91,15 +216,159 @@ export class DicomViewerComponent {
     void this.load(this.host().nativeElement, this.dicomUrl());
   }
 
+  // ---- marks & comments ----------------------------------------------------------------
+
+  private onShapeEvent(e: ViewerAnnotationEvent): void {
+    this.refreshShapes();
+    if (e.type === 'completed') {
+      if (!this.order().includes(e.uid)) this.order.update((o) => [...o, e.uid]);
+      this.syncAreaSize();
+      this.panelOpen.set(true);
+      this.popover.set({ uid: e.uid, mode: 'new', text: '' });
+      // Back to a neutral tool so the next click doesn't start another mark.
+      this.activeTool.set(DEFAULT_PRIMARY_TOOL);
+      this.handle?.setPrimaryTool(DEFAULT_PRIMARY_TOOL);
+    } else if (e.type === 'removed') {
+      this.order.update((o) => o.filter((u) => u !== e.uid));
+      this.meta.update(({ [e.uid]: _gone, ...rest }) => rest);
+      if (this.popover()?.uid === e.uid) this.popover.set(null);
+    }
+  }
+
+  private refreshShapes(): void {
+    if (this.handle) this.shapes.set(this.handle.getShapes());
+  }
+
+  private restore(saved: ImageAnnotation[]): void {
+    if (!this.handle) return;
+    this.restored = true;
+    this.handle.setShapes(saved.map((a) => a.shape as unknown as ViewerShape));
+    this.meta.set(
+      Object.fromEntries(
+        saved.map((a) => [
+          a.id,
+          { comment: a.comment, author: a.author, updatedAt: a.updatedAt } satisfies Meta,
+        ]),
+      ),
+    );
+    this.order.set(saved.map((a) => a.id));
+    this.refreshShapes();
+  }
+
+  protected open(uid: string): void {
+    const item = this.items().find((i) => i.uid === uid);
+    if (!item) return;
+    this.syncAreaSize();
+    this.handle?.selectShape(uid);
+    this.popover.set({
+      uid,
+      mode: this.canAnnotate() ? 'edit' : 'view',
+      text: item.meta?.comment ?? '',
+    });
+  }
+
+  protected setText(text: string): void {
+    this.popover.update((p) => (p ? { ...p, text } : p));
+  }
+
+  protected saveComment(): void {
+    const p = this.popover();
+    const text = p?.text.trim();
+    if (!p || !text || p.mode === 'view') return;
+    const prev = this.meta()[p.uid];
+    this.meta.update((m) => ({
+      ...m,
+      [p.uid]: {
+        comment: text,
+        author: prev?.author ?? this.author(),
+        updatedAt: new Date().toISOString(),
+      },
+    }));
+    this.handle?.labelShape(p.uid, text.length > 40 ? text.slice(0, 40) + '…' : text);
+    this.refreshShapes(); // pick up the label so it is what gets saved
+    this.closePopover();
+  }
+
+  /** Cancel on a fresh mark discards it; on an existing mark it just closes. */
+  protected cancelComment(): void {
+    const p = this.popover();
+    if (p?.mode === 'new') this.handle?.removeShape(p.uid);
+    this.closePopover();
+  }
+
+  protected deleteMark(): void {
+    const p = this.popover();
+    if (p) this.handle?.removeShape(p.uid);
+    this.closePopover();
+  }
+
+  protected closePopover(): void {
+    this.popover.set(null);
+    this.handle?.selectShape(null);
+  }
+
+  protected save(): void {
+    this.closePopover();
+    this.refreshShapes();
+    this.annotationsSave.emit(this.savedItems().map((i) => this.toAnnotation(i)));
+  }
+
+  private toAnnotation(i: { uid: string; shape: ViewerShape; meta: Meta | null }): ImageAnnotation {
+    return {
+      id: i.uid,
+      tool: i.shape.metadata.toolName,
+      comment: i.meta?.comment ?? '',
+      author: i.meta?.author ?? '',
+      updatedAt: i.meta?.updatedAt ?? '',
+      shape: i.shape as unknown as Record<string, unknown>,
+    };
+  }
+
+  /** Order-independent summary used to tell whether anything changed since the last save. */
+  private fingerprint(list: ImageAnnotation[]): string {
+    return JSON.stringify(
+      [...list]
+        .sort((a, b) => a.id.localeCompare(b.id))
+        .map((a) => [a.id, a.comment, pointsOf(a.shape as unknown as ViewerShape)]),
+    );
+  }
+
+  private syncAreaSize(): void {
+    const el = this.area().nativeElement;
+    this.areaSize.set({ w: el.clientWidth, h: el.clientHeight });
+  }
+
+  // ---- loading -------------------------------------------------------------------------
+
+  private detach(): void {
+    this.offRender?.();
+    this.offShapes?.();
+    this.offRender = this.offShapes = null;
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+  }
+
   private async load(el: HTMLDivElement, url: string): Promise<void> {
     const gen = ++this.generation;
+    this.detach();
     this.handle?.destroy();
     this.handle = null;
+    this.restored = false;
+    this.shapes.set([]);
+    this.popover.set(null);
     this.status.set('loading');
     try {
       const handle = await this.engine.mount(el, url);
       if (gen !== this.generation) return handle.destroy(); // superseded / destroyed while loading
       this.handle = handle;
+      this.offRender = handle.onRender(() => this.renderTick.update((n) => n + 1));
+      // Window resize / full screen change the viewport size; re-sync so marks stay on the image.
+      this.resizeObserver = new ResizeObserver(() => {
+        this.handle?.resize();
+        this.renderTick.update((n) => n + 1);
+      });
+      this.resizeObserver.observe(el);
+      this.offShapes = handle.onShapeEvent((e) => this.onShapeEvent(e));
       this.activeTool.set(DEFAULT_PRIMARY_TOOL);
       this.inverted.set(false);
       this.status.set('ready');

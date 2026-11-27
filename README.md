@@ -14,6 +14,10 @@ Built on the same foundations as `MMU-UI` (Angular 20, standalone components, Ta
 | Dialogs    | `ZardDialogService` (Common-UI) behind `ConfirmationService`                    |
 | Toasts     | `ngx-sonner`                                                                    |
 
+## X-ray annotations
+
+On a pending case the doctor can mark regions of the X-ray (**Box**, **Oval**, **Arrow**), write a comment for each, and press **Save annotations**. Each mark gets a numbered marker; the **Annotations** panel lists them (click to edit or delete). Saved marks are redrawn the next time the case is opened, and are read-only once the assessment is submitted. Leaving the page with unsaved annotations asks for confirmation. Saving is independent of the assessment form: `POST cases/:id/annotations` (placeholder path; the mock backend stores them with the case). Marks are stored verbatim as the viewer library's annotation objects (`ImageAnnotation.shape`) plus the comment, author and time. Length / angle tools exist but are off (`environment.viewer.measurements`) because pixel spacing isn't calibrated.
+
 ## Common-UI (shared platform UI)
 
 `Common-UI/` is a git submodule (`github.com/PSMRI/Common-UI`), pinned to the same commit as MMU-UI, imported via the `Common-UI/v2/*` path alias. After cloning run `git submodule update --init`. doctors-ui uses its button, input, form, select, radio, radio-group, checkbox, toggle-group, dialog, loader and toast components and its session-storage service. Still app-specific because the kit has no URL-driven equivalent: the Pending/Completed tab strip (kit tabs cannot be driven from query params) and the collapsible sections (kit accordion has no controlled/default-open state).

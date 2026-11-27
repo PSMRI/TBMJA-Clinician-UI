@@ -1,6 +1,6 @@
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-import { Case } from '../../core/models/case.model';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { Case, ImageAnnotation } from '../../core/models/case.model';
 import { DicomViewerComponent } from '../viewer/dicom-viewer/dicom-viewer.component';
 import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
 
@@ -39,7 +39,15 @@ import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
           }
           @if (cxr().imageUrl) {
             <div class="mt-3 h-[70vh] min-h-[420px]">
-              <app-dicom-viewer [dicomUrl]="cxr().imageUrl!" />
+              <app-dicom-viewer
+                [dicomUrl]="cxr().imageUrl!"
+                [annotations]="c().annotations ?? []"
+                [canAnnotate]="canAnnotate()"
+                [author]="author()"
+                [saving]="savingAnnotations()"
+                (annotationsSave)="annotationsSave.emit($event)"
+                (dirtyChange)="annotationsDirty.emit($event)"
+              />
             </div>
           }
         } @else {
@@ -86,6 +94,12 @@ import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
 })
 export class DiagnosticsComponent {
   readonly c = input.required<Case>();
+  /** Marking on the X-ray is allowed while the case is still open. */
+  readonly canAnnotate = input(false);
+  readonly author = input('');
+  readonly savingAnnotations = input(false);
+  readonly annotationsSave = output<ImageAnnotation[]>();
+  readonly annotationsDirty = output<boolean>();
   protected readonly d = computed(() => this.c().diagnostics);
   protected readonly cxr = computed(() => this.d().cxr);
 }

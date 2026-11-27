@@ -7,6 +7,7 @@ export const environment: Environment = {
   sessionWarnAfterMs: 27 * 60 * 1000,
   encKey: '',
   viewer: {
-    annotations: false,
+    annotations: true,
+    measurements: false,
   },
 };

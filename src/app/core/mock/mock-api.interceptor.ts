@@ -6,6 +6,7 @@ import { ApiResponse } from '../models/api.model';
 import {
   AssessmentPayload,
   AssessmentRecord,
+  ImageAnnotation,
   Case,
   CaseListItem,
   SubmitRequest,
@@ -80,7 +81,14 @@ export const mockApiInterceptor: HttpInterceptorFn = (req, next) => {
     // Heavy parts (summary, diagnostics, visits) come from the detail endpoint.
     return ok(
       load().map((c): CaseListItem => {
-        const { summary: _s, diagnostics: _d, assessments: _a, draft: _dr, ...item } = c;
+        const {
+          summary: _s,
+          diagnostics: _d,
+          assessments: _a,
+          draft: _dr,
+          annotations: _an,
+          ...item
+        } = c;
         return item;
       }),
     );
@@ -90,6 +98,18 @@ export const mockApiInterceptor: HttpInterceptorFn = (req, next) => {
   if (detail && req.method === 'GET') {
     const c = load().find((x) => x.id === detail[1]);
     return c ? ok(c) : fail(4004, 'Case not found');
+  }
+
+  const marks = path.match(/^cases\/([^/]+)\/annotations$/);
+  if (marks && req.method === 'POST') {
+    const db = load();
+    const c = db.find((x) => x.id === marks[1]);
+    if (!c) return fail(4004, 'Case not found');
+    if (c.status === 'completed')
+      return fail(4000, 'This assessment is already submitted; annotations cannot be changed.');
+    c.annotations = (req.body as { annotations: ImageAnnotation[] }).annotations ?? [];
+    save(db);
+    return ok(c.annotations);
   }
 
   const submit = path.match(/^cases\/([^/]+)\/assessment$/);

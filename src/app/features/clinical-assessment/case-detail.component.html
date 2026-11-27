@@ -69,7 +69,14 @@
     </app-collapsible-section>
 
     <app-collapsible-section title="Diagnostics and CXR image viewer" [(open)]="diagnosticsOpen">
-      <app-diagnostics [c]="x" />
+      <app-diagnostics
+        [c]="x"
+        [canAnnotate]="x.status === 'pending'"
+        [author]="auth.user()?.fullName ?? ''"
+        [savingAnnotations]="savingAnnotations()"
+        (annotationsSave)="saveAnnotations($event)"
+        (annotationsDirty)="annotationsDirty.set($event)"
+      />
     </app-collapsible-section>
 
     <div id="assessment">

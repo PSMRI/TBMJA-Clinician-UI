@@ -3,6 +3,7 @@ import {
   Enums as CoreEnums,
   RenderingEngine,
   cache,
+  eventTarget,
   getWebWorkerManager,
   imageLoader,
   init as coreInit,
@@ -14,7 +15,9 @@ import {
   Enums as ToolEnums,
   ToolGroupManager,
   addTool,
+  annotation as csAnnotation,
   init as toolsInit,
+  type Types as ToolTypes,
 } from '@cornerstonejs/tools';
 import { DEFAULT_PRIMARY_TOOL, ViewerToolDef, enabledTools } from './viewer-tools';
 
@@ -66,11 +69,38 @@ function describeLoadError(e: unknown): string {
   return typeof msg === 'string' ? msg : 'Unknown DICOM load error';
 }
 
+/** A drawn mark, as the viewer library stores it (round-tripped verbatim for persistence). */
+export type ViewerShape = ToolTypes.Annotation;
+
+export type ViewerAnnotationEvent =
+  | { type: 'completed'; uid: string }
+  | { type: 'modified'; uid: string }
+  | { type: 'removed'; uid: string };
+
+/** Text drawn next to an arrow until its comment is saved (the library drops arrows with no text). */
+export const ARROW_PLACEHOLDER_TEXT = '•';
+
 /** Handle returned for one mounted viewport. Everything the UI can do to it goes through here. */
 export interface ViewerHandle {
   setPrimaryTool(toolId: string): void;
   toggleInvert(): boolean;
   reset(): void;
+  /** Every mark currently drawn on this viewport (deep copies). */
+  getShapes(): ViewerShape[];
+  /** Replaces all marks with `shapes` (e.g. the saved ones). */
+  setShapes(shapes: ViewerShape[]): void;
+  removeShape(uid: string): void;
+  /** Gives the mark a text label on the image (arrows only; other shapes are labelled by the UI). */
+  labelShape(uid: string, text: string): void;
+  selectShape(uid: string | null): void;
+  /** Canvas position (CSS px in the viewport) of a mark's top-left corner, for badges. */
+  shapeAnchor(uid: string): [number, number] | null;
+  /** Fires when marks are drawn, edited or removed. Returns unsubscribe. */
+  onShapeEvent(cb: (e: ViewerAnnotationEvent) => void): () => void;
+  /** Call after the viewport element changed size (window resize, full screen): re-syncs the image with the marks. */
+  resize(): void;
+  /** Fires after every render (camera, window/level, resize) so overlays can re-anchor. Returns unsubscribe. */
+  onRender(cb: () => void): () => void;
   destroy(): void;
 }
 
@@ -164,6 +194,23 @@ export class CornerstoneEngine {
           group.setToolActive(s.name, { bindings: [{ mouseButton: s.binding }] });
       }
     };
+    // Boxes / ovals carry the doctor's comment (shown by the app), not pixel statistics: the image
+    // has no calibrated pixel spacing, so the library's "Area: n mm²" text would be misleading.
+    const hideStats: Record<string, { textBoxVisibility: boolean }> = {};
+    for (const t of tools) {
+      if (t.kind === 'annotation' && t.id !== 'arrow')
+        hideStats[t.tool.toolName] = { textBoxVisibility: false };
+    }
+    csAnnotation.config.style.setToolGroupToolStyles(toolGroupId, hideStats);
+    // Comments are entered through the app's own UI, not the library's window.prompt().
+    const arrow = tools.find((t) => t.id === 'arrow');
+    if (arrow) {
+      group.setToolConfiguration(arrow.tool.toolName, {
+        getTextCallback: (done: (text: string) => void) => done(ARROW_PLACEHOLDER_TEXT),
+        changeTextCallback: (data: { text?: string }, _e: unknown, done: (text: string) => void) =>
+          done(data.text ?? ARROW_PLACEHOLDER_TEXT),
+      });
+    }
     activate(tools.find((t) => t.id === DEFAULT_PRIMARY_TOOL)!);
 
     let initialVoi: { lower: number; upper: number } | null = null;
@@ -205,7 +252,117 @@ export class CornerstoneEngine {
         viewport.resetCamera();
         viewport.render();
       },
-      destroy: () => this.teardown(engine, toolGroupId),
+      resize: () => {
+        engine.resize(true, true); // immediate, keep the current zoom / pan
+        viewport.render();
+      },
+      ...this.shapeApi(element, viewport, tools),
+      onRender: (cb) => {
+        element.addEventListener(CoreEnums.Events.IMAGE_RENDERED, cb);
+        return () => element.removeEventListener(CoreEnums.Events.IMAGE_RENDERED, cb);
+      },
+      destroy: () => {
+        this.clearShapes(element, tools);
+        this.teardown(engine, toolGroupId);
+      },
+    };
+  }
+
+  private shapeTools(tools: ViewerToolDef[]): string[] {
+    return tools.filter((t) => t.kind === 'annotation').map((t) => t.tool.toolName);
+  }
+
+  private shapesOf(element: HTMLDivElement, tools: ViewerToolDef[]): ViewerShape[] {
+    return this.shapeTools(tools).flatMap((name) => [
+      ...((csAnnotation.state.getAnnotations(name, element) as ViewerShape[] | undefined) ?? []),
+    ]);
+  }
+
+  private clearShapes(element: HTMLDivElement, tools: ViewerToolDef[]): void {
+    for (const s of this.shapesOf(element, tools))
+      csAnnotation.state.removeAnnotation(s.annotationUID!);
+  }
+
+  /** Mark (annotation) operations for one viewport. Keeps every Cornerstone annotation call in this file. */
+  private shapeApi(
+    element: HTMLDivElement,
+    viewport: Types.IStackViewport,
+    tools: ViewerToolDef[],
+  ): Pick<
+    ViewerHandle,
+    | 'getShapes'
+    | 'setShapes'
+    | 'removeShape'
+    | 'labelShape'
+    | 'selectShape'
+    | 'shapeAnchor'
+    | 'onShapeEvent'
+  > {
+    const arrowName = tools.find((t) => t.id === 'arrow')?.tool.toolName;
+    const find = (uid: string) =>
+      this.shapesOf(element, tools).find((s) => s.annotationUID === uid);
+    const E = ToolEnums.Events;
+    return {
+      getShapes: () => this.shapesOf(element, tools).map((s) => JSON.parse(JSON.stringify(s))),
+      setShapes: (shapes) => {
+        this.clearShapes(element, tools);
+        for (const raw of shapes) {
+          const shape = JSON.parse(JSON.stringify(raw)) as ViewerShape;
+          // The frame-of-reference / image id are per-load; re-point the shape at this viewport's image.
+          shape.metadata = {
+            ...shape.metadata,
+            FrameOfReferenceUID: viewport.getFrameOfReferenceUID(),
+            referencedImageId: viewport.getCurrentImageId(),
+          };
+          shape.highlighted = false;
+          shape.invalidated = true;
+          csAnnotation.state.addAnnotation(shape, element);
+        }
+        viewport.render();
+      },
+      removeShape: (uid) => {
+        csAnnotation.state.removeAnnotation(uid);
+        viewport.render();
+      },
+      labelShape: (uid, text) => {
+        const s = find(uid);
+        if (!s || s.metadata.toolName !== arrowName) return;
+        (s.data as { text?: string }).text = text || ARROW_PLACEHOLDER_TEXT;
+        viewport.render();
+      },
+      selectShape: (uid) => {
+        csAnnotation.selection.deselectAnnotation();
+        if (uid) csAnnotation.selection.setAnnotationSelected(uid, true);
+        viewport.render();
+      },
+      shapeAnchor: (uid) => {
+        const pts = (find(uid)?.data as { handles?: { points?: Types.Point3[] } } | undefined)
+          ?.handles?.points;
+        if (!pts?.length) return null;
+        const canvas = pts.map((p) => viewport.worldToCanvas(p));
+        return [Math.min(...canvas.map((c) => c[0])), Math.min(...canvas.map((c) => c[1]))];
+      },
+      onShapeEvent: (cb) => {
+        const mine = (e: Event): ViewerShape | undefined => {
+          const a = (e as CustomEvent<{ annotation?: ViewerShape }>).detail?.annotation;
+          return a && a.metadata.FrameOfReferenceUID === viewport.getFrameOfReferenceUID()
+            ? a
+            : undefined;
+        };
+        const on = (type: ViewerAnnotationEvent['type']) => (e: Event) => {
+          const a = mine(e);
+          if (a?.annotationUID) cb({ type, uid: a.annotationUID });
+        };
+        const pairs: [string, (e: Event) => void][] = [
+          [E.ANNOTATION_COMPLETED, on('completed')],
+          [E.ANNOTATION_MODIFIED, on('modified')],
+          [E.ANNOTATION_REMOVED, on('removed')],
+        ];
+        for (const [name, fn] of pairs) eventTarget.addEventListener(name, fn);
+        return () => {
+          for (const [name, fn] of pairs) eventTarget.removeEventListener(name, fn);
+        };
+      },
     };
   }
 

@@ -119,6 +119,23 @@ export interface Diagnostics {
   liquidCulture?: 'Growth detected' | 'No Growth detected';
 }
 
+/**
+ * A region the specialist marked on the CXR (box / oval / arrow) with a comment.
+ * `shape` is the viewer library's own annotation object, stored verbatim so it restores exactly.
+ */
+export interface ImageAnnotation {
+  id: string;
+  /** Drawing tool that made the shape, e.g. RectangleROI. */
+  tool: string;
+  comment: string;
+  author: string;
+  /** ISO timestamp of the last edit. */
+  updatedAt: string;
+  shape: Record<string, unknown>;
+}
+
+export const MAX_ANNOTATION_COMMENT_LENGTH = 300;
+
 export interface AssessmentPayload {
   /** yyyy-mm-dd */
   assessmentDate: string;
@@ -145,6 +162,8 @@ export interface Case extends CaseListItem {
   /** Submitted visits, oldest first. */
   assessments: AssessmentRecord[];
   draft?: AssessmentPayload;
+  /** Marks + comments the specialist saved on the CXR image. */
+  annotations?: ImageAnnotation[];
 }
 
 export interface RoutingResult {

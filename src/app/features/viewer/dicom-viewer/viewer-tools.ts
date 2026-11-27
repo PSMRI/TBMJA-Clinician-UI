@@ -23,7 +23,7 @@ export interface ViewerToolDef {
   /** Stable id used by the toolbar and (later) saved layouts. */
   id: string;
   label: string;
-  kind: 'navigation' | 'annotation';
+  kind: 'navigation' | 'annotation' | 'measurement';
   /** Cornerstone tool class; `toolName` is read from the class itself. */
   tool: { toolName: string };
 }
@@ -32,17 +32,23 @@ export const VIEWER_TOOLS: readonly ViewerToolDef[] = [
   { id: 'windowLevel', label: 'Window / Level', kind: 'navigation', tool: WindowLevelTool },
   { id: 'pan', label: 'Pan', kind: 'navigation', tool: PanTool },
   { id: 'zoom', label: 'Zoom', kind: 'navigation', tool: ZoomTool },
-  // ---- annotation tools (feature-flagged) ----
-  { id: 'length', label: 'Measure', kind: 'annotation', tool: LengthTool },
-  { id: 'angle', label: 'Angle', kind: 'annotation', tool: AngleTool },
-  { id: 'rectangle', label: 'Rectangle', kind: 'annotation', tool: RectangleROITool },
-  { id: 'ellipse', label: 'Ellipse', kind: 'annotation', tool: EllipticalROITool },
-  { id: 'arrow', label: 'Arrow note', kind: 'annotation', tool: ArrowAnnotateTool },
+  // ---- marks with comments (feature-flagged: environment.viewer.annotations) ----
+  { id: 'box', label: 'Box', kind: 'annotation', tool: RectangleROITool },
+  { id: 'oval', label: 'Oval', kind: 'annotation', tool: EllipticalROITool },
+  { id: 'arrow', label: 'Arrow', kind: 'annotation', tool: ArrowAnnotateTool },
+  // ---- measurements (feature-flagged: environment.viewer.measurements) ----
+  { id: 'length', label: 'Measure', kind: 'measurement', tool: LengthTool },
+  { id: 'angle', label: 'Angle', kind: 'measurement', tool: AngleTool },
 ];
 
 export const DEFAULT_PRIMARY_TOOL = 'windowLevel';
 
 /** Tools the current environment/user is allowed to see. */
 export function enabledTools(): ViewerToolDef[] {
-  return VIEWER_TOOLS.filter((t) => t.kind === 'navigation' || environment.viewer.annotations);
+  return VIEWER_TOOLS.filter(
+    (t) =>
+      t.kind === 'navigation' ||
+      (t.kind === 'annotation' && environment.viewer.annotations) ||
+      (t.kind === 'measurement' && environment.viewer.measurements),
+  );
 }

@@ -31,7 +31,7 @@ import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
           <div class="hidden text-right leading-tight sm:block">
             <p class="text-sm font-medium">{{ auth.user()?.fullName }}</p>
             <p class="text-xs text-muted-foreground">
-              {{ auth.user()?.specialistType }} · {{ auth.user()?.mappedLocation }}
+              {{ auth.user()?.specialistType }}
             </p>
           </div>
           <button type="button" z-button zType="outline" (click)="logout()">Sign out</button>

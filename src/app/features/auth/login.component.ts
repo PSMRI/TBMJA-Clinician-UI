@@ -9,6 +9,8 @@ import {
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideEye, lucideEyeOff, lucideLock, lucideUser } from '@ng-icons/lucide';
 import { AuthService } from '../../core/services/auth.service';
 import { ConfirmationService } from '../../core/services/confirmation.service';
 import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
@@ -18,7 +20,8 @@ import { ZardInputDirective } from 'Common-UI/v2/ui/input';
 @Component({
   selector: 'app-login',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, ZardButtonComponent, ZardFormImports, ZardInputDirective],
+  imports: [ReactiveFormsModule, ZardButtonComponent, ZardFormImports, ZardInputDirective, NgIcon],
+  providers: [provideIcons({ lucideUser, lucideLock, lucideEye, lucideEyeOff })],
   templateUrl: './login.component.html',
   host: { class: 'block min-h-screen' },
 })

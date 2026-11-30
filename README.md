@@ -14,6 +14,44 @@ Built on the same foundations as `MMU-UI` (Angular 20, standalone components, Ta
 | Dialogs    | `ZardDialogService` (Common-UI) behind `ConfirmationService`                    |
 | Toasts     | `ngx-sonner`                                                                    |
 
+## API error popups
+
+Every failed call to our APIs shows the **server's own message** in a popup (`core/interceptors/error.interceptor.ts`): an HTTP error (`{message}` / `{errorMessage}` in the body, e.g. 404 "Case not found."), or an HTTP 200 whose body says `success: false` / a failing `statusCode`. Without a server message it falls back to a plain-language text (network down, no permission, server error). Popups queue one at a time and identical messages aren't repeated (`ErrorDialogService`). The error is still re-thrown, so pages keep their own retry UI. Not shown: session expiry (has its own dialog), the login screen (shows its own message), and calls that send the `X-Skip-Error-Dialog` header (`SKIP_ERROR_DIALOG`) - background / best-effort ones such as knowledge-base suggestions, the keep-alive ping and the route guard's session check.
+
+## Clinical Assessment API (list + counts)
+
+The listing page is server-driven. Tab numbers (Pending / Completed / Initial / Re-review) come from `GET clinicalAssessment/counts`; the cards come from `POST clinicalAssessment/list` with `{tab, type, sort, vanID, search, page, size}` (`PENDING|COMPLETED`, `INITIAL|RE_REVIEW`, `DATE_LISTED_OLDEST|DATE_LISTED_NEWEST|NAME_AZ`, 0-based page, 20 per page). Both responses use the `{success, message, data}` envelope (`unwrap` also accepts the Common-API's `{statusCode, ...}`). Tab, sub-tab, sort, page and search live in the URL (`?tab=&type=&sort=&page=&q=`). `ApiCase` is mapped to the beneficiary card in `case-api.mapper.ts`.
+
+**Who may edit (`draftEditable`):** only the doctor who holds the review lock on a pending case (backend rule; the server also answers 409 to anyone else). The detail page also calls `GET clinicalAssessment/case/{caseID}/assessments` (silent on failure) for the saved draft, past submitted assessments and `draftEditable`; the response shape was not documented, so it is read tolerantly (`draft`, `draftEditable`, optional `assessments[]`; field names from the backend's draft sample, advice as four booleans). When that call has no `draftEditable`, "I hold the lock" comes from the list card's `inReview.mine` (handed over on click). Not editable = the whole form is read-only and **Save draft / Submit are disabled**, with a banner above it: *no one in review* -> **Review** button (`POST .../review` -> `draftEditable: true`); *another doctor* -> "In review by Dr X until ..." (the draft is shown read-only); *completed* -> read-only. A 409 on a draft save flips the page back to read-only. Opened from a pasted URL (no list context) the page assumes "not mine" unless `/assessments` says `draftEditable: true`.
+
+**Assessment form (draft + submit):** a draft is saved **only** when the doctor presses *Save draft* (never on field changes): the button sends what is filled in so far to `POST clinicalAssessment/case/{caseID}/assessment/draft` (no validation). Under the fields the form says "Saving draft… / Draft saved / Draft not saved: <reason>" (the call is silent on failure, no popup) and **"Unsaved changes"** after any edit since the last save; leaving with unsaved changes asks for confirmation. *Submit* (validated, with a confirm) calls `.../assessment/submit`, then shows the server's message plus any retest it requested and moves to **Completed** or **Pending > Re-review** by the returned `status`. Body shapes (`assessment-api.mapper.ts`): CXR quality *No* -> only `assessmentDate`, `cxrQualityAdequate: false`, `remarks`; outcome *inconclusive* -> interpretation, notes, outcome, `advice[]`, `otherInvestigationDetails`, **no remarks**; other outcomes -> interpretation, notes, outcome, `remarks`. Outcomes map to `NORMAL | SUGGESTIVE_OF_TB | NOT_SUGGESTIVE_OF_TB | INCONCLUSIVE`; advice to `NAAT | OTHER_INVESTIGATIONS` (confirmed by the samples) and `REPEAT_CXR | REFER_HIGHER_CENTRE` (**inferred** from the saved assessment's `adviceRepeatCxr` / `adviceReferHigherCentre` flags). The interpretation chips and free text are joined into the single `cxrInterpretation` string. The saved draft is read back from `/assessments`; the interpretation chips cannot be recovered from the single `cxrInterpretation` string, so it shows as free text.
+
+**Mark in review:** each pending card without a reviewer has a *Mark in review* button (outside the card link) that calls `POST clinicalAssessment/case/{caseID}/review` (method and empty body are an assumption - only the path was given), then reloads the page and the tab numbers. Cards already in review show "In review by you / <doctor> · until <time>" (from `inReview` in the list response) and no button. Failures (e.g. already in review) show the server's message in the error popup.
+
+**Beneficiary detail:** one call, `GET clinicalAssessment/case/{caseID}/beneficiary` (the card's `caseID`). That response does not carry the case status or date listed, so the list card hands them over when the doctor clicks (router state, `history.state`, which survives a refresh). Opened from a pasted URL or a new tab there is no list context: the page then assumes Pending / Initial and shows no date listed. The first element of each list is the current record. Clinical Summary mapping (`beneficiary-detail.mapper.ts`): weight / height / BMI = `anthropometry[0]`; temperature = `vitals[0].temperature` (the Normal / Fever label is derived in the UI, thresholds are an assumption); pulse, BP, random sugar = `generalExaminations[0]`, falling back to `vitals[0]`; chief complaint / medication = every `opdVisits[]` (complaints, drugs and prescription remarks are separate lists, so they become separate rows) plus `opdNotes[]` (one row each); TB symptoms = `screenings[0]` flags that are true; clinical signs = the examination signs that say "Present"; risk factors = `screenings[0].keyPopulationRiskFactors` (JSON list), else the examination's comma-separated text; HIV status = screening, else examination. Empty sections read "Nothing Relevant Reported". Diagnostics come from `appTests` / `deviceOrders` (a completed device NAAT result beats a stale PENDING app record).
+
+Not in the responses yet, so they fall back to empty: field notes, the CXR **image address** (the DICOM viewer stays hidden until it is provided), past assessments, drafts and saved annotations. `ApiCaseExtras` is the placeholder block the in-browser mock uses for these; the real API simply omits it.
+
+Known gaps: the camp (`vanID`) filter is supported by the API but has no UI yet (no camp-list endpoint known); the **CXR Assessment** section filters each server page client-side (the API has no CXR filter), so its tab numbers are hidden and page sizes vary; the beneficiary detail page and the dashboard still use placeholder endpoints (`cases/:id`, `cases/list`).
+
+## Authentication (same flow and APIs as MMU-UI)
+
+All auth calls go to the AMRIT **Common-API** (`environment.authApiUrl`, e.g. `https://<host>/common-api/`):
+
+| Step | Endpoint | Notes |
+|---|---|---|
+| Sign in | `POST user/userAuthenticate` | Body `{userName, password, doLogout}`. The password is **encrypted client-side** (`core/auth/password-crypto.ts`: PBKDF2-SHA512 + AES, identical to MMU-UI). |
+| Already signed in elsewhere | `POST user/logOutUserFromConcurrentSession` | Login answers `statusCode 5002` + a known message; the login screen asks the user, calls this with `{userName}`, then retries login with `doLogout: true`. |
+| Route guard / page reload | `POST user/getLoginResponse` | Server confirms the token is still valid. |
+| Keep alive | `POST environment.extendSessionUrl` | After the 27 min idle prompt ("Stay signed in"). **Assumption:** the doctors' API exposes `common/extend/redisSession` like MMU-API does; set `extendSessionUrl` to whatever the backend provides. |
+| Sign out | `POST user/userLogout` | Then local storage is wiped. |
+
+Every request to our APIs carries `Authorization` (the `key` from login), `ServerAuthorization` (if a `serverKey` is stored) and cookies (`withCredentials`); other origins never get the token. Session expiry (HTTP 401 or `statusCode 5002`) funnels through `SessionTimeoutService.expire()`.
+
+Session storage layout matches MMU-UI: plain `sessionStorage` `key` + `isAuthenticated`; encrypted (Common-UI `SessionStorageService`) `loginDataResponse`, `userID`, `userName`, `username`, `fullName`, `providerServiceMapID`. The header's role and location are read from the first privilege in the login response (`roles[0].roleName`, then district/state), falling back to "Clinical Specialist" / empty.
+
+Not ported from MMU-UI (not needed yet): first-login security questions (`Status: "new"`), forgot-password, captcha, central-auth capture. The in-browser mock answers the same endpoints (including decrypting the password), so nothing changes when `useMockApi` is turned off.
+
 ## X-ray annotations
 
 On a pending case the doctor can mark regions of the X-ray (**Box**, **Oval**, **Arrow**), write a comment for each, and press **Save annotations**. Each mark gets a numbered marker; the **Annotations** panel lists them (click to edit or delete). Saved marks are redrawn the next time the case is opened, and are read-only once the assessment is submitted. Leaving the page with unsaved annotations asks for confirmation. Saving is independent of the assessment form: `POST cases/:id/annotations` (placeholder path; the mock backend stores them with the case). Marks are stored verbatim as the viewer library's annotation objects (`ImageAnnotation.shape`) plus the comment, author and time. Length / angle tools exist but are off (`environment.viewer.measurements`) because pixel spacing isn't calibrated.
@@ -33,7 +71,7 @@ npm run lint
 npm run build      # production
 ```
 
-**Demo login:** `doctor` / `Doctor@123` (mock API, development only). The mock serves 18 sample beneficiaries across every listing rule and queue.
+**Demo login:** `doctor` / `Doctor@123` (mock API, development only). `busy` / `Doctor@123` simulates an account that is already signed in on another device (see Authentication). The mock serves 18 sample beneficiaries across every listing rule and queue.
 
 ## What's in it (aligned to the TBMJA PRD - Clinical Specialist)
 

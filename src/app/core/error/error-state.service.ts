@@ -8,7 +8,7 @@ export interface FatalError {
 
 /**
  * Single place errors land:
- *  - `notify()`  -> non-blocking toast for recoverable problems (HTTP 5xx, network)
+ *  - `notify()`  -> non-blocking toast for small recoverable problems (API failures use ErrorDialogService instead)
  *  - `fatal()`   -> flips the ErrorBoundary into its fallback UI for unrecoverable render/runtime errors
  */
 @Injectable({ providedIn: 'root' })

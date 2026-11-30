@@ -18,7 +18,13 @@ import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
             Result:
             <span
               class="font-medium"
-              [class]="cxr().result === 'Abnormal' ? 'text-destructive' : 'text-success'"
+              [class]="
+                cxr().result === 'Abnormal'
+                  ? 'text-destructive'
+                  : cxr().result === 'Normal'
+                    ? 'text-success'
+                    : 'text-muted-foreground'
+              "
               >{{ cxr().result }}</span
             >
             @if (cxr().date) {

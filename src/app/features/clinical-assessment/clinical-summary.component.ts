@@ -13,7 +13,7 @@ const NOTHING = 'Nothing Relevant Reported';
     <dl class="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
       <div>
         <dt class="text-xs text-muted-foreground">Date listed</dt>
-        <dd>{{ c().listedOn | date: 'dd MMM yyyy' }}</dd>
+        <dd>{{ c().listedOn ? (c().listedOn | date: 'dd MMM yyyy') : '–' }}</dd>
       </div>
       <div>
         <dt class="text-xs text-muted-foreground">Beneficiary name</dt>
@@ -69,9 +69,9 @@ const NOTHING = 'Nothing Relevant Reported';
               </tr>
             </thead>
             <tbody class="divide-y">
-              @for (cc of s().chiefComplaints; track cc.complaint) {
+              @for (cc of s().chiefComplaints; track $index) {
                 <tr>
-                  <td class="px-3 py-2">{{ cc.complaint }}</td>
+                  <td class="px-3 py-2">{{ cc.complaint || '–' }}</td>
                   <td class="px-3 py-2">{{ cc.medication || '–' }}</td>
                   <td class="px-3 py-2">{{ cc.frequency || '–' }}</td>
                   <td class="px-3 py-2">{{ cc.duration || '–' }}</td>
@@ -118,7 +118,11 @@ const NOTHING = 'Nothing Relevant Reported';
         @if (s().riskFactors.length) {
           <ul class="mt-2 flex flex-wrap gap-1.5">
             @for (t of s().riskFactors; track t) {
-              <li class="rounded-full bg-warning/15 px-2.5 py-1 text-xs text-warning">{{ t }}</li>
+              <li
+                class="rounded-full bg-(--warning-subtle) px-2.5 py-1 text-xs text-(--warning-emphasis)"
+              >
+                {{ t }}
+              </li>
             }
           </ul>
         } @else {

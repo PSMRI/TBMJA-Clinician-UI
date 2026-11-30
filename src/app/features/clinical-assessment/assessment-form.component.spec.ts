@@ -1,6 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { Case, QUALITY_INADEQUATE_REMARK } from '../../core/models/case.model';
 import { seedCases } from '../../core/mock/mock-data';
 import { AssessmentFormComponent } from './assessment-form.component';
@@ -27,6 +27,10 @@ describe('AssessmentFormComponent (PRD rules)', () => {
     fixture.detectChanges();
     cmp = fixture.componentInstance;
   };
+  const button = (label: string) =>
+    [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].find((b) =>
+      b.textContent?.trim().startsWith(label),
+    )!;
   const withCxr = () => structuredClone(seedCases().find((c) => c.id === 'C-2001')!); // abnormal CXR, initial
   const withoutCxr = () => structuredClone(seedCases().find((c) => c.id === 'C-2003')!); // pregnant, no CXR
 
@@ -125,5 +129,166 @@ describe('AssessmentFormComponent (PRD rules)', () => {
     expect(spy).toHaveBeenCalledWith(
       jasmine.objectContaining({ outcome: 'normal', advice: [], otherInvestigationDetails: '' }),
     );
+  });
+
+  describe('drafts are saved only by the Save draft button', () => {
+    const edit = (value: string) => {
+      f().controls.notes.setValue(value);
+      f().controls.notes.markAsDirty(); // what typing in the UI does
+    };
+
+    it('does NOT save when fields change, however long the doctor waits', fakeAsync(() => {
+      setup(withCxr());
+      const spy = spyOn(cmp.saveDraft, 'emit');
+      edit('Cough');
+      edit('Cough for 3 weeks');
+      f().controls.outcome.setValue('normal');
+      tick(60_000);
+      expect(spy).not.toHaveBeenCalled();
+    }));
+
+    it('the Save draft button saves what is in the form right now', () => {
+      setup(withCxr());
+      const spy = spyOn(cmp.saveDraft, 'emit');
+      edit('Cough for 3 weeks');
+      button('Save draft').click();
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy).toHaveBeenCalledWith(jasmine.objectContaining({ notes: 'Cough for 3 weeks' }));
+    });
+
+    it('saves a half-filled form too (no validation)', () => {
+      setup(withCxr());
+      const spy = spyOn(cmp.saveDraft, 'emit');
+      expect(f().valid).toBeFalse();
+      button('Save draft').click();
+      expect(spy).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows "Unsaved changes" after an edit, until the draft is saved', () => {
+      setup(withCxr());
+      const el = fixture.nativeElement as HTMLElement;
+      expect(el.textContent).not.toContain('Unsaved changes');
+      edit('Cough for 3 weeks');
+      fixture.detectChanges();
+      expect(el.textContent).toContain('Unsaved changes');
+      fixture.componentRef.setInput('draftStatus', { state: 'saved', at: new Date() });
+      cmp.markSaved();
+      fixture.detectChanges();
+      expect(el.textContent).not.toContain('Unsaved changes');
+      expect(el.textContent).toContain('Draft saved');
+    });
+
+    it('does not claim "Draft saved" once the doctor edits again', () => {
+      setup(withCxr());
+      const el = fixture.nativeElement as HTMLElement;
+      fixture.componentRef.setInput('draftStatus', { state: 'saved', at: new Date() });
+      cmp.markSaved();
+      fixture.detectChanges();
+      expect(el.textContent).toContain('Draft saved');
+      edit('One more change');
+      fixture.detectChanges();
+      expect(el.textContent).toContain('Unsaved changes');
+      expect(el.textContent).not.toContain('Draft saved');
+    });
+
+    it('shows saving and failure states', () => {
+      setup(withCxr());
+      const el = fixture.nativeElement as HTMLElement;
+      fixture.componentRef.setInput('draftStatus', { state: 'saving' });
+      fixture.detectChanges();
+      expect(el.textContent).toContain('Saving draft');
+      fixture.componentRef.setInput('draftStatus', {
+        state: 'error',
+        message: 'Case already submitted',
+      });
+      fixture.detectChanges();
+      expect(el.textContent).toContain('Draft not saved: Case already submitted');
+    });
+  });
+
+  describe('read-only until the doctor may edit (draftEditable)', () => {
+    const el = () => fixture.nativeElement as HTMLElement;
+
+    it('editable: Save draft and Submit are enabled', () => {
+      setup(withCxr());
+      expect(button('Save draft').hasAttribute('disabled')).toBeFalse();
+      expect(button('Submit').hasAttribute('disabled')).toBeFalse();
+      expect(f().controls.notes.enabled).toBeTrue();
+    });
+
+    it('not editable: every field is disabled and Save draft / Submit are disabled', () => {
+      setup(withCxr());
+      fixture.componentRef.setInput('editable', false);
+      fixture.detectChanges();
+      expect(f().disabled).toBeTrue();
+      expect(button('Save draft').hasAttribute('disabled')).toBeTrue();
+      expect(button('Submit').hasAttribute('disabled')).toBeTrue();
+      // the controls that are not part of the reactive form are locked too
+      expect(
+        el().querySelector('app-assisted-textarea textarea')!.hasAttribute('disabled'),
+      ).toBeTrue();
+      expect(
+        [...el().querySelectorAll('input[type=checkbox]')].every((i) => i.hasAttribute('disabled')),
+      ).toBeTrue();
+    });
+
+    it('not editable: Submit and Save draft do nothing', () => {
+      setup(withCxr());
+      const submitted = spyOn(cmp.submitted, 'emit');
+      const saveDraft = spyOn(cmp.saveDraft, 'emit');
+      fixture.componentRef.setInput('editable', false);
+      fixture.detectChanges();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (cmp as any).submit();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (cmp as any).onSaveDraft();
+      expect(submitted).not.toHaveBeenCalled();
+      expect(saveDraft).not.toHaveBeenCalled();
+    });
+
+    it('becoming editable re-enables the fields according to the PRD rules', () => {
+      setup(withCxr());
+      f().controls.cxrQualityAdequate.setValue(false); // inadequate: only remarks stays enabled
+      fixture.componentRef.setInput('editable', false);
+      fixture.detectChanges();
+      fixture.componentRef.setInput('editable', true);
+      fixture.detectChanges();
+      expect(f().controls.remarks.enabled).toBeTrue();
+      expect(f().controls.notes.disabled).toBeTrue(); // still off: quality is not adequate
+      expect(f().controls.cxrQualityAdequate.enabled).toBeTrue();
+      expect(button('Submit').hasAttribute('disabled')).toBeFalse();
+    });
+
+    it('shows a saved draft read-only', () => {
+      const c = withCxr();
+      c.draft = {
+        assessmentDate: '2026-11-27',
+        cxrQualityAdequate: true,
+        interpretationOptions: [],
+        interpretationText: 'Right upper zone opacity',
+        notes: 'Cough for 3 weeks',
+        outcome: null,
+        advice: [],
+        otherInvestigationDetails: '',
+        remarks: '',
+      };
+      TestBed.configureTestingModule({
+        providers: [provideHttpClient(), provideHttpClientTesting()],
+      });
+      fixture = TestBed.createComponent(AssessmentFormComponent);
+      fixture.componentRef.setInput('case', c);
+      fixture.componentRef.setInput('specialist', {
+        userId: 1,
+        userName: 'd',
+        fullName: 'Dr X',
+        specialistType: 'Chest Physician',
+        mappedLocation: 'L',
+      });
+      fixture.componentRef.setInput('editable', false);
+      fixture.detectChanges();
+      cmp = fixture.componentInstance;
+      expect(f().controls.notes.value).toBe('Cough for 3 weeks');
+      expect(f().disabled).toBeTrue();
+    });
   });
 });

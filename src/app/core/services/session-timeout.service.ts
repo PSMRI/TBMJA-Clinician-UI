@@ -5,6 +5,7 @@ import { catchError, of } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { AuthService } from './auth.service';
 import { ConfirmationService } from './confirmation.service';
+import { SKIP_ERROR_DIALOG } from '../http/api-url';
 
 /**
  * Idle-session handling (MMU-UI keeps this inside its interceptor).
@@ -69,7 +70,7 @@ export class SessionTimeoutService {
       .subscribe((stay) => {
         if (!stay) return this.expire('You were signed out due to inactivity.');
         this.http
-          .post(`${environment.apiBaseUrl}user/extendSession`, {})
+          .post(environment.extendSessionUrl, {}, { headers: { [SKIP_ERROR_DIALOG]: '1' } })
           .pipe(catchError(() => of(null)))
           .subscribe(() => this.touch());
       });

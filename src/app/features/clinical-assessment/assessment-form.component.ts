@@ -4,9 +4,12 @@ import {
   DestroyRef,
   OnInit,
   computed,
+  effect,
   inject,
   input,
   output,
+  signal,
+  untracked,
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import {
@@ -34,6 +37,7 @@ import { ZardInputDirective } from 'Common-UI/v2/ui/input';
 import { ZardRadioComponent } from 'Common-UI/v2/ui/radio';
 import { ZardRadioGroupComponent } from 'Common-UI/v2/ui/radio-group';
 import { ZardSelectImports } from 'Common-UI/v2/ui/select';
+import { DraftStatus } from './draft-status';
 import { ConfirmationService } from '../../core/services/confirmation.service';
 import { AssistedTextareaComponent } from '../../shared/components/assisted-textarea.component';
 import { KnowledgeBaseService } from './knowledge-base.service';
@@ -83,11 +87,18 @@ export class AssessmentFormComponent implements OnInit {
   readonly case = input.required<Case>();
   readonly specialist = input.required<ClinicalSpecialist>();
   readonly saving = input(false);
+  /**
+   * May the doctor edit now? (the backend's `draftEditable`: they hold the review lock and the case
+   * is open). When false the whole form is read-only and Save draft / Submit are disabled.
+   */
+  readonly editable = input(true);
 
   /** Final submit (validated). */
   readonly submitted = output<AssessmentPayload>();
-  /** Save draft (not validated, not routed). */
-  readonly drafted = output<AssessmentPayload>();
+  /** The doctor pressed Save draft: store what is filled in so far (not validated, no routing). */
+  readonly saveDraft = output<AssessmentPayload>();
+  /** State of the background draft save, shown next to the buttons. */
+  readonly draftStatus = input<DraftStatus>({ state: 'idle' });
   /** User confirmed Cancel -> page returns to the summary. */
   readonly closed = output<void>();
 
@@ -129,6 +140,11 @@ export class AssessmentFormComponent implements OnInit {
     remarks: ['', [Validators.maxLength(200), Validators.pattern(REMARKS_PATTERN)]],
   });
 
+  protected readonly draftError = computed(() => {
+    const d = this.draftStatus();
+    return d.state === 'error' ? d.message : '';
+  });
+
   protected readonly today = localIso();
   /** Assessment cannot pre-date the latest of TB screening, CXR and NAAT dates (PRD). */
   protected readonly minDate = computed(() => {
@@ -154,6 +170,23 @@ export class AssessmentFormComponent implements OnInit {
   });
 
   private initial = '';
+  /** Edited since the last successful save. */
+  protected readonly unsaved = signal(false);
+
+  constructor() {
+    // Read-only (no review lock / not mine / completed): the whole form is disabled.
+    effect(() => {
+      const ok = this.editable();
+      untracked(() => {
+        if (ok) {
+          this.form.enable({ emitEvent: false });
+          this.syncState(); // re-apply the PRD dependency rules
+        } else {
+          this.form.disable({ emitEvent: false });
+        }
+      });
+    });
+  }
 
   ngOnInit(): void {
     const draft = this.case().draft;
@@ -178,6 +211,13 @@ export class AssessmentFormComponent implements OnInit {
     f.cxrQualityAdequate.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(resync);
     f.outcome.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(resync);
     f.advice.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(resync);
+
+    // Drafts are saved only by the Save draft button. This just tracks "edited since the last save"
+    // so the status line can say "Unsaved changes". Setup / rule updates use emitEvent:false, so
+    // only real edits (and Cancel's reset, handled there) reach here.
+    this.form.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.unsaved.set(true));
   }
 
   hasUnsavedChanges(): boolean {
@@ -186,6 +226,7 @@ export class AssessmentFormComponent implements OnInit {
 
   /** Called by the page after a successful draft save so leaving doesn't prompt. */
   markSaved(): void {
+    this.unsaved.set(false);
     this.form.markAsPristine();
     this.initial = JSON.stringify(this.form.getRawValue());
   }
@@ -214,11 +255,14 @@ export class AssessmentFormComponent implements OnInit {
     return 'Invalid value.';
   }
 
-  protected save(): void {
-    this.drafted.emit(this.payload());
+  /** The Save draft button: save what is there right now (no validation). */
+  protected onSaveDraft(): void {
+    if (!this.editable()) return;
+    this.saveDraft.emit(this.payload());
   }
 
   protected submit(): void {
+    if (!this.editable()) return;
     this.form.markAllAsTouched();
     if (this.form.invalid) return;
     this.submitted.emit(this.payload());
@@ -233,10 +277,11 @@ export class AssessmentFormComponent implements OnInit {
       })
       .subscribe((yes) => {
         if (!yes) return;
-        // Back to last saved state: discards everything since the last draft.
+        // Back to the last saved state: discards what was not saved with Save draft.
         this.form.reset(JSON.parse(this.initial) as never);
         this.syncState();
         this.form.markAsPristine();
+        this.unsaved.set(false);
         this.closed.emit();
       });
   }

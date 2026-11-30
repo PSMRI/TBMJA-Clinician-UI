@@ -1,0 +1,146 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { environment } from '../../../environments/environment';
+import { decryptPassword } from '../auth/password-crypto';
+import { LoginData } from '../models/user.model';
+import { ALREADY_LOGGED_IN_MESSAGE, AuthService } from './auth.service';
+
+const loginData = (over: Partial<LoginData> = {}): LoginData => ({
+  key: 'tok-123',
+  userID: 7,
+  userName: 'doctor',
+  fullName: 'Dr. Priya Sharma',
+  isAuthenticated: true,
+  Status: 'Active',
+  previlegeObj: [
+    {
+      providerServiceMapID: 1,
+      roles: [
+        {
+          roleName: 'Chest Physician',
+          serviceRoleScreenMappings: [{ providerServiceMapping: { districtName: 'Pune' } }],
+        },
+      ],
+    },
+  ],
+  ...over,
+});
+
+describe('AuthService (Common-API login flow)', () => {
+  let auth: AuthService;
+  let http: HttpTestingController;
+  const url = (p: string) => `${environment.authApiUrl}${p}`;
+
+  beforeEach(() => {
+    sessionStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    auth = TestBed.inject(AuthService);
+    http = TestBed.inject(HttpTestingController);
+  });
+  afterEach(() => {
+    http.verify();
+    sessionStorage.clear();
+  });
+
+  it('posts the ENCRYPTED password to user/userAuthenticate, never the plain one', () => {
+    auth.login('doctor', 'Doctor@123').subscribe();
+    const req = http.expectOne(url('user/userAuthenticate'));
+    expect(req.request.body.userName).toBe('doctor');
+    expect(req.request.body.doLogout).toBeFalse();
+    expect(req.request.body.password).not.toContain('Doctor@123');
+    expect(decryptPassword(req.request.body.password)).toBe('Doctor@123');
+    req.flush({ statusCode: 200, data: loginData() });
+  });
+
+  it('stores the session MMU-UI style and derives the user from the privileges', () => {
+    let outcome: unknown;
+    auth.login('doctor', 'x').subscribe((o) => (outcome = o));
+    http.expectOne(url('user/userAuthenticate')).flush({ statusCode: 200, data: loginData() });
+
+    expect(sessionStorage.getItem('key')).toBe('tok-123');
+    expect(sessionStorage.getItem('isAuthenticated')).toBe('true');
+    expect(auth.token).toBe('tok-123');
+    expect(auth.isLoggedIn()).toBeTrue();
+    expect(auth.user()).toEqual({
+      userId: 7,
+      userName: 'doctor',
+      fullName: 'Dr. Priya Sharma',
+      specialistType: 'Chest Physician',
+      mappedLocation: 'Pune',
+    });
+    expect(outcome).toEqual({ kind: 'ok', user: auth.user()! });
+  });
+
+  it('reports "already logged in" (5002 + the known message) as its own outcome', () => {
+    let outcome: unknown;
+    auth.login('doctor', 'x').subscribe((o) => (outcome = o));
+    http
+      .expectOne(url('user/userAuthenticate'))
+      .flush({ statusCode: 5002, data: null, errorMessage: ALREADY_LOGGED_IN_MESSAGE });
+    expect(outcome).toEqual({ kind: 'already-logged-in', message: ALREADY_LOGGED_IN_MESSAGE });
+    expect(auth.token).toBeNull();
+  });
+
+  it('treats any other failure as an error carrying the backend message', () => {
+    let outcome: unknown;
+    auth.login('doctor', 'x').subscribe((o) => (outcome = o));
+    http
+      .expectOne(url('user/userAuthenticate'))
+      .flush({ statusCode: 5000, data: null, errorMessage: 'Invalid username or password' });
+    expect(outcome).toEqual({ kind: 'error', message: 'Invalid username or password' });
+  });
+
+  it('refuses a 200 login that carries no privileges and keeps no session', () => {
+    let outcome: { kind: string } | undefined;
+    auth.login('doctor', 'x').subscribe((o) => (outcome = o));
+    http
+      .expectOne(url('user/userAuthenticate'))
+      .flush({ statusCode: 200, data: loginData({ previlegeObj: [] }) });
+    expect(outcome?.kind).toBe('error');
+    expect(auth.token).toBeNull();
+  });
+
+  it('falls back to a generic role when the response carries none', () => {
+    auth.login('doctor', 'x').subscribe();
+    http
+      .expectOne(url('user/userAuthenticate'))
+      .flush({ statusCode: 200, data: loginData({ previlegeObj: [{ providerServiceMapID: 1 }] }) });
+    expect(auth.user()?.specialistType).toBe('Clinical Specialist');
+    expect(auth.user()?.mappedLocation).toBe('');
+  });
+
+  it('retries with doLogout after ending the other session', () => {
+    auth.logoutPreviousSession('doctor').subscribe();
+    const out = http.expectOne(url('user/logOutUserFromConcurrentSession'));
+    expect(out.request.body).toEqual({ userName: 'doctor' });
+    out.flush({ statusCode: 200, data: 'ok' });
+
+    auth.login('doctor', 'x', true).subscribe();
+    const req = http.expectOne(url('user/userAuthenticate'));
+    expect(req.request.body.doLogout).toBeTrue();
+    req.flush({ statusCode: 200, data: loginData() });
+    expect(auth.isLoggedIn()).toBeTrue();
+  });
+
+  it('validates the session against user/getLoginResponse', () => {
+    let ok: boolean | undefined;
+    auth.validateSession().subscribe((v) => (ok = v));
+    http.expectOne(url('user/getLoginResponse')).flush({ statusCode: 200, data: true });
+    expect(ok).toBeTrue();
+  });
+
+  it('logout calls user/userLogout and wipes the local session', () => {
+    auth.login('doctor', 'x').subscribe();
+    http.expectOne(url('user/userAuthenticate')).flush({ statusCode: 200, data: loginData() });
+    expect(auth.isLoggedIn()).toBeTrue();
+
+    auth.logout().subscribe();
+    http.expectOne(url('user/userLogout')).flush({ statusCode: 200, data: 'logged out' });
+    expect(auth.token).toBeNull();
+    expect(auth.user()).toBeNull();
+    expect(auth.isLoggedIn()).toBeFalse();
+  });
+});

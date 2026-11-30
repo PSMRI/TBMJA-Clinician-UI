@@ -8,11 +8,17 @@ export type ChipTone = 'danger' | 'success' | 'muted' | 'warning';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <span
-      class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium"
+      class="inline-flex items-center justify-center gap-1.5 rounded-full px-2.5 py-1 text-xs leading-none font-medium"
       [class]="toneClass()"
       [attr.title]="label() + ': ' + value()"
     >
-      <svg class="size-3.5 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+      <svg
+        class="size-3.5 shrink-0"
+        [class]="iconShift()"
+        viewBox="0 0 20 20"
+        fill="currentColor"
+        aria-hidden="true"
+      >
         @switch (tone()) {
           @case ('danger') {
             <path
@@ -37,7 +43,10 @@ export type ChipTone = 'danger' | 'success' | 'muted' | 'warning';
           }
         }
       </svg>
-      <span class="opacity-80">{{ label() }}:</span> {{ value() }}
+      <!-- One element for label + value so they share a baseline and centre together with the icon. -->
+      <span class="translate-y-[0.5px]"
+        ><span class="opacity-80">{{ label() }}:</span> {{ value() }}</span
+      >
     </span>
   `,
 })
@@ -45,12 +54,19 @@ export class StatusChipComponent {
   readonly label = input.required<string>();
   readonly value = input.required<string>();
   readonly tone = input<ChipTone>('muted');
+  /**
+   * Optical centring: caps sit a touch above the line-box middle, and the warning triangle's ink is
+   * higher in its viewBox than the circle icons', so each gets a sub-pixel nudge to share one centre.
+   */
+  protected readonly iconShift = computed(() =>
+    this.tone() === 'danger' ? 'translate-y-px' : 'translate-y-[0.5px]',
+  );
   protected readonly toneClass = computed(
     () =>
       ({
         danger: 'bg-destructive/10 text-destructive',
         success: 'bg-success/10 text-success',
-        warning: 'bg-warning/15 text-warning',
+        warning: 'bg-(--warning-subtle) text-(--warning-emphasis)',
         muted: 'bg-muted text-muted-foreground',
       })[this.tone()],
   );

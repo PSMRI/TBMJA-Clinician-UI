@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { CaseListItem } from '../../core/models/case.model';
+import { CaseCounts, CaseListItem } from '../../core/models/case.model';
 import { CasesService } from '../clinical-assessment/cases.service';
 import { SECTIONS, Section } from '../clinical-assessment/sections';
 
@@ -53,28 +53,40 @@ import { SECTIONS, Section } from '../clinical-assessment/sections';
 export class HomeComponent {
   private readonly cases = inject(CasesService);
   private readonly rows = signal<CaseListItem[] | null>(null);
+  private readonly counts = signal<CaseCounts | null>(null);
 
-  /** One card per list section; counts are pending + completed within that section. */
+  /**
+   * One card per list section. The Clinical Assessment card shows the server's own totals
+   * (GET clinicalAssessment/counts); the CXR card has no server count yet, so it is derived
+   * from the line list.
+   */
   protected readonly cards = computed(() =>
     (Object.keys(SECTIONS) as Section[]).map((key) => {
-      const rows = this.rows()?.filter(SECTIONS[key].include) ?? null;
-      const pending = rows ? rows.filter((c) => c.status === 'pending').length : null;
-      const completed = rows && pending !== null ? rows.length - pending : null;
+      const n = key === 'all' ? this.counts() : this.fromList(key);
       return {
         key,
         path: SECTIONS[key].path,
         title: SECTIONS[key].title,
-        pending,
-        completed,
-        total: rows ? rows.length : null,
+        pending: n?.pending ?? null,
+        completed: n?.completed ?? null,
+        total: n?.total ?? null,
       };
     }),
   );
 
   constructor() {
-    this.cases.list().subscribe({
-      next: (list) => this.rows.set(list),
-      error: () => undefined, // cards stay usable; interceptor already toasted 5xx/network errors
-    });
+    // Independent requests: one failing must not blank the other card
+    // (the interceptor already toasted 5xx / network errors).
+    this.cases.counts().subscribe({ next: (c) => this.counts.set(c), error: () => undefined });
+    this.cases
+      .list({ silent: true })
+      .subscribe({ next: (l) => this.rows.set(l), error: () => undefined });
+  }
+
+  private fromList(key: Section): { total: number; pending: number; completed: number } | null {
+    const rows = this.rows()?.filter(SECTIONS[key].include);
+    if (!rows) return null;
+    const pending = rows.filter((c) => c.status === 'pending').length;
+    return { total: rows.length, pending, completed: rows.length - pending };
   }
 }

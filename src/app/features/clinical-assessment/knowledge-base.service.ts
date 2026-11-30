@@ -4,6 +4,7 @@ import { Observable, map, of, shareReplay } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../../core/models/api.model';
 import { unwrap } from './cases.service';
+import { SKIP_ERROR_DIALOG } from '../../core/http/api-url';
 
 export type KbKind = 'cxr-interpretation' | 'assessment-terms';
 
@@ -22,7 +23,7 @@ export class KnowledgeBaseService {
     if (!obs) {
       obs = this.http
         .get<ApiResponse<string[]>>(`${environment.apiBaseUrl}kb/${kind}`, {
-          headers: { 'X-Skip-Loader': '1' },
+          headers: { 'X-Skip-Loader': '1', [SKIP_ERROR_DIALOG]: '1' },
         })
         .pipe(map(unwrap), shareReplay(1));
       this.cache.set(kind, obs);
@@ -38,7 +39,7 @@ export class KnowledgeBaseService {
     return this.http.post(
       `${environment.apiBaseUrl}kb/${kind}`,
       { term: t },
-      { headers: { 'X-Skip-Loader': '1' } },
+      { headers: { 'X-Skip-Loader': '1', [SKIP_ERROR_DIALOG]: '1' } },
     );
   }
 }

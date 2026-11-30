@@ -50,21 +50,57 @@ export class LoginComponent {
       this.form.markAllAsTouched();
       return;
     }
-    this.submitting.set(true);
     const { userName, password } = this.form.getRawValue();
-    this.auth.login(userName.trim(), password).subscribe({
-      next: (res) => {
+    this.attempt(userName.trim(), password, false);
+  }
+
+  /**
+   * MMU-UI's flow: sign in; if the account is already signed in elsewhere, offer to end that
+   * session (user/logOutUserFromConcurrentSession) and retry once with doLogout = true.
+   */
+  private attempt(userName: string, password: string, doLogout: boolean): void {
+    this.submitting.set(true);
+    this.auth.login(userName, password, doLogout).subscribe({
+      next: (out) => {
         this.submitting.set(false);
-        if (res.statusCode === 200) {
+        if (out.kind === 'ok') {
           this.router.navigate(['/home']);
+        } else if (out.kind === 'already-logged-in' && !doLogout) {
+          this.confirmation
+            .confirm('Already signed in', out.message, {
+              okText: 'Sign out other session',
+              cancelText: 'Cancel',
+            })
+            .subscribe((yes) => {
+              if (yes) this.endOtherSession(userName, password);
+            });
         } else {
-          this.confirmation.alert(res.errorMessage ?? 'Login failed.', 'error', 'Sign in failed');
+          this.confirmation.alert(out.message, 'error', 'Sign in failed');
         }
       },
       error: () => {
         // 5xx / network errors were already toasted by the error interceptor.
         this.submitting.set(false);
       },
+    });
+  }
+
+  private endOtherSession(userName: string, password: string): void {
+    this.submitting.set(true);
+    this.auth.logoutPreviousSession(userName).subscribe({
+      next: (res) => {
+        if (res.statusCode === 200) {
+          this.attempt(userName, password, true);
+        } else {
+          this.submitting.set(false);
+          this.confirmation.alert(
+            res.errorMessage ?? 'Could not sign out the other session.',
+            'error',
+            'Sign in failed',
+          );
+        }
+      },
+      error: () => this.submitting.set(false),
     });
   }
 }

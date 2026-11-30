@@ -14,7 +14,7 @@
     <div>
       <p class="text-lg font-semibold leading-tight">{{ x.name }}</p>
       <p class="text-xs text-muted-foreground">
-        {{ x.age }} yrs / {{ x.gender }}{{ x.pregnant ? ' · Pregnant' : '' }}
+        {{ ageGender() }}{{ x.pregnant ? ' · Pregnant' : '' }}
       </p>
     </div>
     <div>
@@ -27,36 +27,31 @@
         {{ x.nikshayId }}
       </div>
     }
-    <div>
-      <p class="text-xs text-muted-foreground">{{ x.guardianRelation }}</p>
-      {{ x.guardianName }}
-    </div>
+    @if (x.guardianName) {
+      <div>
+        <p class="text-xs text-muted-foreground">{{ x.guardianRelation || 'Guardian' }}</p>
+        {{ x.guardianName }}
+      </div>
+    }
     @if (showPhone()) {
       <div>
         <p class="text-xs text-muted-foreground">Phone</p>
         {{ x.phone }}
       </div>
     }
-    <div>
-      <p class="text-xs text-muted-foreground">Area</p>
-      {{ x.village }} · {{ x.areaType }}
-    </div>
+    @if (area()) {
+      <div>
+        <p class="text-xs text-muted-foreground">Area</p>
+        {{ area() }}
+      </div>
+    }
 
     <div class="ml-auto flex items-center gap-3">
-      <span
-        class="rounded-full px-2.5 py-0.5 text-xs font-medium"
-        [class]="
-          x.status === 'pending' ? 'bg-warning/15 text-warning' : 'bg-success/15 text-success'
-        "
-      >
-        {{
-          x.status === 'pending'
-            ? x.pendingType === 're-review'
-              ? 'Pending · Re-review'
-              : 'Pending · Initial'
-            : 'Completed'
-        }}
-      </span>
+      @if (x.status === 'completed') {
+        <span class="rounded-full bg-success/15 px-2.5 py-0.5 text-xs font-medium text-success"
+          >Completed</span
+        >
+      }
       @if (action(); as a) {
         <button type="button" z-button (click)="start()">{{ a }}</button>
       }
@@ -92,12 +87,55 @@
           </p>
           <app-previous-visits [assessments]="x.assessments" />
         } @else if (auth.user(); as user) {
+          @switch (lockState()) {
+            @case ('needs-review') {
+              <div
+                role="status"
+                class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted px-4 py-3 text-sm"
+              >
+                <span
+                  >Mark this beneficiary as <b>in review</b> to edit the assessment. Until then the
+                  form is read-only.</span
+                >
+                <button
+                  type="button"
+                  z-button
+                  zSize="sm"
+                  [zLoading]="reviewing()"
+                  [zDisabled]="reviewing()"
+                  (click)="takeReview()"
+                >
+                  Review
+                </button>
+              </div>
+            }
+            @case ('locked-other') {
+              <div role="status" class="mb-4 rounded-md border bg-muted px-4 py-3 text-sm">
+                In review by <b>{{ x.lock?.byDoctor || 'another doctor' }}</b>
+                @if (x.lock?.lockedUntil) {
+                  until {{ x.lock?.lockedUntil | date: 'dd MMM, h:mm a' }}
+                }
+                . The assessment is read-only for you.
+              </div>
+            }
+            @case ('editable') {
+              <p class="mb-4 text-xs text-muted-foreground">
+                You are reviewing this beneficiary{{
+                  x.lock?.lockedUntil
+                    ? ' until ' + (x.lock?.lockedUntil | date: 'dd MMM, h:mm a')
+                    : ''
+                }}.
+              </p>
+            }
+          }
           <app-assessment-form
             [case]="x"
             [specialist]="user"
             [saving]="saving()"
+            [editable]="x.draftEditable"
             (submitted)="submit($event)"
-            (drafted)="saveDraft($event)"
+            [draftStatus]="draftStatus()"
+            (saveDraft)="saveDraft($event)"
             (closed)="closeForm()"
           />
         }

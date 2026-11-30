@@ -1,5 +1,3 @@
-import { CaseListItem } from '../../core/models/case.model';
-
 /**
  * The Home cards that open a beneficiary list. Every section shows the same list, detail and
  * assessment screens; they differ only in which beneficiaries are listed and where they live in the URL.
@@ -11,7 +9,7 @@ export interface SectionDef {
   path: string;
   title: string;
   description: string;
-  include: (c: CaseListItem) => boolean;
+  include: (c: { cxrAvailable: boolean }) => boolean;
 }
 
 export const SECTIONS: Record<Section, SectionDef> = {

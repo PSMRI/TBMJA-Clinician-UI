@@ -1,0 +1,368 @@
+import { assessmentToPayload, assessmentToRecord } from './assessment-api.mapper';
+import {
+  ApiAppTest,
+  ApiAssessmentsResponse,
+  ApiBeneficiaryDetail,
+  ApiGeneralExamination,
+  ApiScreening,
+  Case,
+  CaseLock,
+  ChiefComplaint,
+  ClinicalSummary,
+  CxrStatus,
+  Diagnostics,
+  NaatStatus,
+  PendingType,
+} from '../../core/models/case.model';
+
+/** What the list already knew about this case; the detail endpoint doesn't repeat it. */
+export interface ListingContext {
+  /** Raw API status, e.g. PENDING_INITIAL | PENDING_RE_REVIEW | COMPLETED. */
+  status?: string;
+  listedOn?: string;
+  hasNewEvidence?: boolean;
+  /** Who has the case in review (the list card's `inReview`); tells whether the doctor may edit. */
+  inReview?: CaseLock | null;
+}
+
+/** Screening flag -> label shown under "TB symptoms" (PRD: only answers of "Yes" are listed). */
+export const SYMPTOM_FLAGS: readonly [keyof ApiScreening, string][] = [
+  ['coughMoreThan2Weeks', 'Cough > 2 weeks'],
+  ['feverMoreThan2Weeks', 'Fever > 2 weeks'],
+  ['bloodInSputum', 'Blood in sputum'],
+  ['weightLoss', 'Weight loss'],
+  ['nightSweats', 'Night sweats'],
+  ['riseOfFever', 'Rise of fever'],
+  ['lossOfAppetite', 'Loss of appetite'],
+  ['chestPain', 'Chest pain'],
+  ['shortnessOfBreath', 'Shortness of breath'],
+  ['fatigue', 'Fatigue'],
+  ['failureToGainWeight', 'Failure to gain weight'],
+  ['decreasedActivityOrPlayfulness', 'Decreased activity / playfulness'],
+  ['historyOfTb', 'History of TB'],
+  ['tbInLastFiveYears', 'TB in the last 5 years'],
+  ['takingAntiTbDrugs', 'Currently taking anti-TB drugs'],
+  ['familyMemberWithTb', 'Family member with TB'],
+  ['contactWithTbPatient', 'Contact with a TB patient'],
+];
+
+const RISK_LABELS: Record<string, string> = {
+  PREGNANCY: 'Pregnancy',
+  CONTACT_OF_KNOWN_TB_PATIENTS: 'Contact of known TB patients',
+  COPD: 'COPD',
+  COVID_RECOVERED_PATIENTS: 'COVID recovered patients',
+};
+
+const ACRONYMS: Record<string, string> = {
+  Tb: 'TB',
+  Hiv: 'HIV',
+  Copd: 'COPD',
+  Covid: 'COVID',
+  Naat: 'NAAT',
+  Cxr: 'CXR',
+};
+
+/** "NOT_DONE" -> "Not done"; leaves null / empty alone. */
+export function humanize(v: string | null | undefined): string | undefined {
+  if (!v) return undefined;
+  const t = v.toLowerCase().replace(/[_-]+/g, ' ').trim();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+const titleWords = (v: string) =>
+  v
+    .toLowerCase()
+    .split(/[_\s]+/)
+    .filter(Boolean)
+    .map((w) => {
+      const cap = w[0].toUpperCase() + w.slice(1);
+      return ACRONYMS[cap] ?? cap;
+    })
+    .join(' ');
+
+export const riskLabel = (code: string) => RISK_LABELS[code] ?? titleWords(code);
+
+/** keyPopulationRiskFactors arrives as a JSON-encoded string array. */
+export function parseRiskFactors(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const v: unknown = JSON.parse(raw);
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+const byDateDesc = <T>(rows: T[], when: (r: T) => string | null | undefined) =>
+  [...rows].sort((a, b) => (when(b) ?? '').localeCompare(when(a) ?? ''));
+
+const joinReasons = (...parts: (string | null)[]) => parts.filter(Boolean).join(' - ') || undefined;
+
+function buildDiagnostics(d: ApiBeneficiaryDetail): Diagnostics {
+  const test: ApiAppTest | undefined = byDateDesc(
+    d.appTests,
+    (t) => t.recordedOn ?? t.visitDate,
+  )[0];
+  const suspected = byDateDesc(d.tbSuspected, (t) => t.visitDate)[0];
+
+  // ---- CXR ----
+  const xrayFromDevice = d.deviceOrders
+    .flatMap((o) => o.results)
+    .map((r) => r.xrayState)
+    .find((x) => !!x && x !== 'PENDING' && x !== 'NOT_DONE');
+  const cxrResult =
+    humanize(test?.chestXrayResult) ??
+    humanize(xrayFromDevice) ??
+    humanize(suspected?.chestXrayResult) ??
+    (test?.xrayState && test.xrayState !== 'NOT_DONE' ? humanize(test.xrayState) : undefined);
+  const cxrNotConducted =
+    test?.chestXrayConducted === false || (!cxrResult && test?.referredForChestXray === false)
+      ? joinReasons(
+          test?.chestXrayNotConductedReason ?? test?.chestXrayDenialReason ?? null,
+          test?.chestXrayNotConductedReasonOther ?? test?.chestXrayDenialReasonOther ?? null,
+        )
+      : undefined;
+
+  // ---- NAAT: a completed device result beats the (possibly stale) app record ----
+  const deviceNaat = byDateDesc(
+    d.deviceOrders.flatMap((o) =>
+      o.results.filter((r) => r.naatState && r.naatState !== 'PENDING'),
+    ),
+    (r) => r.receivedOn,
+  )[0];
+  const naatResult =
+    humanize(deviceNaat?.naatState) ??
+    humanize(test?.naatResult) ??
+    (test?.naatConducted ? humanize(test.naatState) : undefined);
+
+  return {
+    cxr: {
+      result: cxrResult,
+      date: test?.visitDate,
+      notConductedReason: cxrNotConducted,
+      imageUrl: d.extras?.cxr?.imageUrl,
+      aiReportUrl: d.extras?.cxr?.aiReportUrl,
+    },
+    naat: {
+      result: naatResult,
+      date: deviceNaat?.receivedOn ?? test?.visitDate,
+      notConductedReason:
+        test?.naatConducted === false
+          ? joinReasons(test.naatNotConductedReason, test.naatNotConductedReasonOther)
+          : undefined,
+    },
+    liquidCulture: humanize(test?.liquidCultureResult) ?? humanize(suspected?.liquidCultureResult),
+  };
+}
+
+/** generalExaminations sign -> label. Shown only when the finding is "Present". */
+type SignKey = 'pallor' | 'icterus' | 'cyanosis' | 'clubbing' | 'lymphadenopathy' | 'oedema';
+const SIGNS: readonly [SignKey & keyof ApiGeneralExamination, string][] = [
+  ['pallor', 'Pallor'],
+  ['icterus', 'Icterus'],
+  ['cyanosis', 'Cyanosis'],
+  ['clubbing', 'Clubbing'],
+  ['lymphadenopathy', 'Lymphadenopathy'],
+  ['oedema', 'Oedema'],
+];
+
+const num = (v: number | null | undefined): number | undefined =>
+  typeof v === 'number' ? v : undefined;
+const clean = (v: string | null | undefined): string | undefined => v?.trim() || undefined;
+
+/** keyPopulationRiskFactors on the examination is plain comma-separated text. */
+const splitCsv = (raw: string | null | undefined): string[] =>
+  (raw ?? '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .map((x) => (/^[A-Z0-9_]+$/.test(x) ? riskLabel(x) : x));
+
+const unique = (xs: string[]) => [...new Set(xs)];
+
+/** OPD visits (complaints / drugs / remarks are separate lists) and the older notes -> table rows. */
+function buildComplaints(d: ApiBeneficiaryDetail): ChiefComplaint[] {
+  const rows: ChiefComplaint[] = [];
+  for (const v of d.opdVisits ?? []) {
+    for (const c of v.chiefComplaints ?? []) {
+      if (clean(c.complaint))
+        rows.push({ complaint: c.complaint!.trim(), duration: clean(c.duration) });
+    }
+    for (const dr of v.drugs ?? []) {
+      if (clean(dr.drug)) {
+        rows.push({
+          complaint: '',
+          medication: dr.drug!.trim(),
+          frequency: clean(dr.frequency),
+          duration: clean(dr.duration),
+        });
+      }
+    }
+    for (const p of v.prescriptions ?? []) {
+      if (clean(p.remarks)) rows.push({ complaint: '', remarks: p.remarks!.trim() });
+    }
+  }
+  for (const n of d.opdNotes ?? []) {
+    if (clean(n.chiefComplaint) || clean(n.medication) || clean(n.notes)) {
+      rows.push({
+        complaint: clean(n.chiefComplaint) ?? '',
+        medication: clean(n.medication),
+        frequency: clean(n.frequency),
+        duration: clean(n.duration),
+        remarks: clean(n.notes),
+      });
+    }
+  }
+  return rows;
+}
+
+/**
+ * Clinical Summary, field by field (the first element of each list is the current record):
+ *  - weight / height / BMI      anthropometry[0]
+ *  - temperature                vitals[0]
+ *  - pulse, BP, random sugar    generalExaminations[0], else vitals[0]
+ *  - chief complaint / drugs    opdVisits[] and opdNotes[]
+ *  - TB symptoms                screenings[0] flags that are true
+ *  - clinical signs             generalExaminations[0] signs that say "Present"
+ *  - risk factors, HIV status   screenings[0], else generalExaminations[0]
+ */
+function buildSummary(d: ApiBeneficiaryDetail): ClinicalSummary {
+  const screening = d.screenings[0];
+  const exam = d.generalExaminations?.[0];
+  const vital = d.vitals?.[0];
+  const body = d.anthropometry?.[0];
+
+  const symptoms = screening
+    ? SYMPTOM_FLAGS.filter(([k]) => screening[k] === true).map(([, l]) => l)
+    : [];
+  if (screening?.otherSymptoms) symptoms.push(screening.otherSymptoms);
+
+  const risks = parseRiskFactors(screening?.keyPopulationRiskFactors).map(riskLabel);
+  if (screening?.tobaccoUser) risks.push('Tobacco user');
+  if (screening?.diabetic) risks.push('Diabetic');
+  if (!risks.length) risks.push(...splitCsv(exam?.keyPopulationRiskFactors));
+
+  const signs = exam
+    ? SIGNS.filter(
+        ([k]) =>
+          String(exam[k] ?? '')
+            .trim()
+            .toLowerCase() === 'present',
+      ).map(([, l]) => l)
+    : [];
+
+  return {
+    weightKg: num(body?.weightKg),
+    heightCm: num(body?.heightCm),
+    bmi: num(body?.bmi),
+    temperatureF: num(vital?.temperature),
+    pulse: num(exam?.pulseRate) ?? num(vital?.pulseRate),
+    systolic: num(exam?.systolicBp) ?? num(vital?.systolicBp),
+    diastolic: num(exam?.diastolicBp) ?? num(vital?.diastolicBp),
+    randomBloodSugar: num(exam?.randomBloodSugar) ?? num(vital?.bloodGlucoseRandom),
+    chiefComplaints: buildComplaints(d),
+    tbSymptoms: symptoms,
+    clinicalSigns: signs,
+    riskFactors: unique(risks),
+    hivStatus: humanize(screening?.hivStatus) ?? humanize(exam?.hivStatus) ?? 'Unknown',
+    // Field notes have no source in the documented response yet.
+    fieldNotes: [],
+    tbScreeningDate: screening?.visitDate ?? '',
+    ...d.extras?.summary,
+  };
+}
+
+const genderLabel = (g: string | null | undefined) => (g ? titleWords(g) : '');
+
+function guardian(d: ApiBeneficiaryDetail): { relation: string | null; name: string | null } {
+  const p = d.profile;
+  if (p.fatherName) return { relation: 'Father', name: p.fatherName };
+  if (p.spouseName) {
+    const g = (p.gender ?? '').toUpperCase();
+    return {
+      relation: g === 'FEMALE' ? 'Husband' : g === 'MALE' ? 'Wife' : 'Spouse',
+      name: p.spouseName,
+    };
+  }
+  if (p.motherName) return { relation: 'Mother', name: p.motherName };
+  return { relation: null, name: null };
+}
+
+const cxrStatusOf = (r: string | undefined): CxrStatus =>
+  r?.toLowerCase() === 'abnormal'
+    ? 'abnormal'
+    : r?.toLowerCase() === 'normal'
+      ? 'normal'
+      : 'not-done';
+const naatStatusOf = (r: string | undefined): NaatStatus =>
+  r?.toLowerCase() === 'positive'
+    ? 'positive'
+    : r?.toLowerCase() === 'negative'
+      ? 'negative'
+      : 'not-done';
+
+/** Builds the beneficiary page's model from the detail API response. */
+export function toCase(
+  d: ApiBeneficiaryDetail,
+  listing: ListingContext = {},
+  saved: ApiAssessmentsResponse | null = null,
+): Case {
+  const p = d.profile;
+  const summary = buildSummary(d);
+  const diagnostics = d.extras?.diagnostics ?? buildDiagnostics(d);
+  const g = guardian(d);
+  const addr = p.currentAddress ?? p.permanentAddress;
+  const raw = listing.status ?? '';
+  const completed = d.extras?.status
+    ? d.extras.status === 'completed'
+    : raw.startsWith('COMPLETED');
+  const pendingType: PendingType | undefined = completed
+    ? undefined
+    : (d.extras?.pendingType ?? (raw.includes('RE_REVIEW') ? 're-review' : 'initial'));
+  const latest = d.screenings[0];
+  const assessments = (saved?.assessments ?? [])
+    .filter((a) => a.draft === false)
+    .map(assessmentToRecord);
+  const draft = saved?.draft ? assessmentToPayload(saved.draft) : undefined;
+  const lock = listing.inReview ?? null;
+  // The backend's own answer wins; otherwise "I hold the lock" from the list card.
+  const draftEditable =
+    !completed &&
+    (typeof saved?.draftEditable === 'boolean' ? saved.draftEditable : lock?.mine === true);
+
+  return {
+    id: String(d.caseID),
+    amritId: String(p.beneficiaryID),
+    nikshayId: p.nikshayID,
+    name: p.fullName,
+    age: p.age,
+    gender: genderLabel(p.gender),
+    pregnant: summary.riskFactors.includes(riskLabel('PREGNANCY')),
+    guardianRelation: g.relation,
+    guardianName: g.name,
+    phone: p.preferredPhone,
+    areaType: p.residentialArea,
+    village: addr?.village ?? null,
+    // Only the list knows this; better blank than a different date (screening / registration).
+    listedOn: listing.listedOn ?? '',
+    status: completed ? 'completed' : 'pending',
+    pendingType,
+    hasDraft: !!draft,
+    hasNewEvidence: d.extras?.hasNewEvidence ?? listing.hasNewEvidence ?? false,
+    tbSymptomStatus:
+      (latest?.symptomatic ?? summary.tbSymptoms.length > 0) ? 'symptomatic' : 'asymptomatic',
+    cxrStatus: cxrStatusOf(diagnostics.cxr.result),
+    naatStatus: naatStatusOf(diagnostics.naat.result),
+    cxrAvailable: !!diagnostics.cxr.imageUrl || !!diagnostics.cxr.result,
+    advice: [],
+    assessmentCount: assessments.length,
+    profile: p,
+    summary,
+    diagnostics,
+    assessments,
+    draft,
+    draftEditable,
+    lock,
+    annotations: d.extras?.annotations,
+  };
+}

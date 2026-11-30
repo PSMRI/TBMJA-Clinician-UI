@@ -1,0 +1,618 @@
+import { ApiBeneficiaryDetail, ApiGeneralExamination } from '../../core/models/case.model';
+import { seedCases } from '../../core/mock/mock-data';
+import { toApiAssessments, toApiBeneficiary } from '../../core/mock/mock-list';
+import { humanize, parseRiskFactors, riskLabel, toCase } from './beneficiary-detail.mapper';
+
+const address = {
+  addressLine1: 'Che.B. Nawagaon',
+  addressLine2: null,
+  addressLine3: null,
+  village: 'Che.B. Nawagaon',
+  subDistrict: 'Balod',
+  district: 'Balod',
+  state: 'Chattisgarh',
+  pinCode: '979797',
+};
+
+/** The real GET clinicalAssessment/case/54/beneficiary response (data), trimmed of nulls-only noise. */
+const REAL: ApiBeneficiaryDetail = {
+  caseID: 54,
+  profile: {
+    benRegID: 9065047,
+    beneficiaryID: 794219728228,
+    nikshayID: null,
+    title: null,
+    firstName: 'AYUSH WIFE',
+    middleName: null,
+    lastName: 'YADAV',
+    fullName: 'AYUSH WIFE YADAV',
+    gender: 'FEMALE',
+    dateOfBirth: '1998-09-18',
+    age: 28,
+    maritalStatus: 'Married',
+    fatherName: null,
+    motherName: null,
+    spouseName: 'AYUSH YADAV',
+    headOfFamilyRelation: null,
+    education: null,
+    occupation: 'Private Employee',
+    religion: null,
+    community: 'SC',
+    residentialArea: null,
+    preferredPhone: '9797994946',
+    otherPhones: [],
+    email: null,
+    currentAddress: address,
+    permanentAddress: address,
+    registeredOn: '2026-09-18T16:03:57',
+  },
+  screenings: [
+    {
+      screeningID: 694,
+      visitDate: '2026-09-18T00:00:00',
+      vanID: 409,
+      visitCode: 10040902693306,
+      symptomatic: null,
+      coughMoreThan2Weeks: false,
+      feverMoreThan2Weeks: false,
+      bloodInSputum: false,
+      weightLoss: false,
+      nightSweats: false,
+      riseOfFever: false,
+      lossOfAppetite: false,
+      chestPain: null,
+      shortnessOfBreath: null,
+      fatigue: null,
+      failureToGainWeight: null,
+      decreasedActivityOrPlayfulness: null,
+      otherSymptoms: null,
+      historyOfTb: false,
+      tbInLastFiveYears: null,
+      takingAntiTbDrugs: false,
+      familyMemberWithTb: false,
+      contactWithTbPatient: null,
+      tobaccoUser: null,
+      diabetic: null,
+      keyPopulationRiskFactors:
+        '["PREGNANCY","CONTACT_OF_KNOWN_TB_PATIENTS","COPD","COVID_RECOVERED_PATIENTS"]',
+      hivStatus: 'POSITIVE',
+    },
+  ],
+  generalExaminations: [],
+  vitals: [],
+  anthropometry: [],
+  opdVisits: [],
+  opdNotes: [],
+  appTests: [
+    {
+      testID: 536,
+      visitDate: '2026-09-18T16:19:21',
+      referredForChestXray: null,
+      chestXrayDenialReason: null,
+      chestXrayDenialReasonOther: null,
+      chestXrayConducted: null,
+      chestXrayNotConductedReason: null,
+      chestXrayNotConductedReasonOther: null,
+      chestXrayResult: null,
+      xrayState: null,
+      naatConducted: true,
+      naatNotConductedReason: null,
+      naatNotConductedReasonOther: null,
+      naatResult: null,
+      naatState: 'PENDING',
+      liquidCultureResult: null,
+      recordedOn: '2026-09-18T16:18:21',
+    },
+  ],
+  deviceOrders: [
+    {
+      orderID: 1946,
+      orderType: 'MTB',
+      status: 'COMPLETED',
+      orderedOn: '2026-09-18T16:18:19.543516',
+      results: [
+        {
+          resultType: 'MTB',
+          resultSummary: 'TB Negative',
+          xrayState: null,
+          naatState: 'NEGATIVE',
+          receivedOn: '2026-09-18T16:19:19.258254',
+        },
+      ],
+      documents: [
+        {
+          documentID: 129,
+          documentType: 'MTB_REPORT',
+          assetType: 'REPORT',
+          contentType: 'application/pdf',
+          fileName: 'truenat-report-794219728228-580601-MTB.pdf',
+          available: false,
+        },
+      ],
+    },
+  ],
+  tbSuspected: [
+    {
+      suspectedID: 562,
+      visitDate: '2026-09-18T16:19:21',
+      visitLabel: 'Visit 1',
+      sputumTestResult: 'TB Negative',
+      chestXrayResult: null,
+      liquidCultureResult: null,
+      tbConfirmed: false,
+    },
+  ],
+  tbConfirmed: [],
+};
+
+const EXAM: ApiGeneralExamination = {
+  pulseRate: null,
+  systolicBp: null,
+  diastolicBp: null,
+  randomBloodSugar: null,
+  pallor: null,
+  icterus: null,
+  cyanosis: null,
+  clubbing: null,
+  lymphadenopathy: null,
+  oedema: null,
+  hivStatus: null,
+  keyPopulationRiskFactors: null,
+};
+
+describe('toCase (real beneficiary response)', () => {
+  const c = toCase(REAL);
+
+  it('maps identity and contact', () => {
+    expect(c.id).toBe('54');
+    expect(c.name).toBe('AYUSH WIFE YADAV');
+    expect(c.amritId).toBe('794219728228');
+    expect(c.age).toBe(28);
+    expect(c.gender).toBe('Female');
+    expect(c.phone).toBe('9797994946');
+    expect(c.village).toBe('Che.B. Nawagaon');
+    expect(c.areaType).toBeNull();
+  });
+
+  it('derives the guardian from the spouse (a wife has a Husband)', () => {
+    expect(c.guardianRelation).toBe('Husband');
+    expect(c.guardianName).toBe('AYUSH YADAV');
+  });
+
+  it('builds the clinical summary from the latest screening', () => {
+    expect(c.summary.tbSymptoms).toEqual([]); // every flag is false / null -> asymptomatic
+    expect(c.summary.riskFactors).toEqual([
+      'Pregnancy',
+      'Contact of known TB patients',
+      'COPD',
+      'COVID recovered patients',
+    ]);
+    expect(c.summary.hivStatus).toBe('Positive');
+    expect(c.summary.tbScreeningDate).toBe('2026-09-18T00:00:00');
+    expect(c.pregnant).toBeTrue();
+  });
+
+  it('prefers the completed device NAAT result over the stale PENDING app record', () => {
+    expect(c.diagnostics.naat.result).toBe('Negative');
+    expect(c.naatStatus).toBe('negative');
+  });
+
+  it('has no CXR result or image, so the CXR is not "available"', () => {
+    expect(c.diagnostics.cxr.result).toBeUndefined();
+    expect(c.diagnostics.cxr.imageUrl).toBeUndefined();
+    expect(c.cxrAvailable).toBeFalse();
+  });
+
+  it('keeps the registration profile for the details section', () => {
+    expect(c.profile?.occupation).toBe('Private Employee');
+    expect(c.profile?.dateOfBirth).toBe('1998-09-18');
+  });
+
+  it('defaults to pending / initial with no past work when the API carries no status', () => {
+    expect(c.status).toBe('pending');
+    expect(c.pendingType).toBe('initial');
+    expect(c.assessments).toEqual([]);
+    expect(c.draft).toBeUndefined();
+  });
+
+  it('does not invent a date listed when the list did not provide one', () => {
+    expect(c.listedOn).toBe('');
+  });
+
+  it('takes status and date listed from the list context', () => {
+    const rr = toCase(REAL, {
+      status: 'PENDING_RE_REVIEW',
+      listedOn: '2026-11-26T17:19:41',
+      hasNewEvidence: true,
+    });
+    expect(rr.status).toBe('pending');
+    expect(rr.pendingType).toBe('re-review');
+    expect(rr.hasNewEvidence).toBeTrue();
+    expect(rr.listedOn).toBe('2026-11-26T17:19:41');
+    const done = toCase(REAL, { status: 'COMPLETED' });
+    expect(done.status).toBe('completed');
+    expect(done.pendingType).toBeUndefined();
+  });
+
+  it('lists only "Yes" symptoms and appends free-text ones', () => {
+    const s = {
+      ...REAL.screenings[0],
+      coughMoreThan2Weeks: true,
+      nightSweats: true,
+      otherSymptoms: 'Hoarse voice',
+    };
+    const sym = toCase({ ...REAL, screenings: [s] }).summary.tbSymptoms;
+    expect(sym).toEqual(['Cough > 2 weeks', 'Night sweats', 'Hoarse voice']);
+  });
+
+  it('reports a CXR result when one exists, and why it was not conducted otherwise', () => {
+    const t = REAL.appTests[0];
+    const done = toCase({
+      ...REAL,
+      appTests: [{ ...t, chestXrayConducted: true, chestXrayResult: 'ABNORMAL' }],
+    });
+    expect(done.diagnostics.cxr.result).toBe('Abnormal');
+    expect(done.cxrAvailable).toBeTrue();
+    expect(done.cxrStatus).toBe('abnormal');
+
+    const no = toCase({
+      ...REAL,
+      appTests: [
+        {
+          ...t,
+          chestXrayConducted: false,
+          chestXrayNotConductedReason: 'Pregnant',
+          chestXrayNotConductedReasonOther: 'Advised by MO',
+        },
+      ],
+    });
+    expect(no.diagnostics.cxr.notConductedReason).toBe('Pregnant - Advised by MO');
+    expect(no.diagnostics.cxr.result).toBeUndefined();
+  });
+
+  it('uses the extras block (mock / future endpoints) for what the API does not carry', () => {
+    const withExtras = toCase({
+      ...REAL,
+      extras: { cxr: { imageUrl: 'dicom/x.dcm' }, status: 'completed', summary: { weightKg: 60 } },
+    });
+    expect(withExtras.diagnostics.cxr.imageUrl).toBe('dicom/x.dcm');
+    expect(withExtras.cxrAvailable).toBeTrue();
+    expect(withExtras.status).toBe('completed');
+    expect(withExtras.summary.weightKg).toBe(60);
+  });
+});
+
+describe('Clinical Summary field mapping', () => {
+  const withData = (over: Partial<ApiBeneficiaryDetail>) => toCase({ ...REAL, ...over }).summary;
+
+  it('weight / height / BMI come from anthropometry[0]', () => {
+    const s = withData({ anthropometry: [{ weightKg: 62.5, heightCm: 168, bmi: 22.1 }] });
+    expect([s.weightKg, s.heightCm, s.bmi]).toEqual([62.5, 168, 22.1]);
+  });
+
+  it('temperature comes from vitals[0]', () => {
+    const v = {
+      temperature: 99.1,
+      pulseRate: null,
+      systolicBp: null,
+      diastolicBp: null,
+      bloodGlucoseRandom: null,
+    };
+    expect(withData({ vitals: [v] }).temperatureF).toBe(99.1);
+  });
+
+  it('pulse, BP and random sugar come from generalExaminations[0] ...', () => {
+    const g = { ...EXAM, pulseRate: 78, systolicBp: 120, diastolicBp: 80, randomBloodSugar: 105 };
+    const s = withData({ generalExaminations: [g] });
+    expect([s.pulse, s.systolic, s.diastolic, s.randomBloodSugar]).toEqual([78, 120, 80, 105]);
+  });
+
+  it('... and fall back to vitals[0] when the examination did not record them', () => {
+    const v = {
+      temperature: null,
+      pulseRate: 90,
+      systolicBp: 130,
+      diastolicBp: 85,
+      bloodGlucoseRandom: 140,
+    };
+    const s = withData({ vitals: [v], generalExaminations: [] });
+    expect([s.pulse, s.systolic, s.diastolic, s.randomBloodSugar]).toEqual([90, 130, 85, 140]);
+  });
+
+  it('prefers the examination over vitals when both have a value', () => {
+    const v = {
+      temperature: null,
+      pulseRate: 90,
+      systolicBp: null,
+      diastolicBp: null,
+      bloodGlucoseRandom: null,
+    };
+    expect(withData({ vitals: [v], generalExaminations: [{ ...EXAM, pulseRate: 70 }] }).pulse).toBe(
+      70,
+    );
+  });
+
+  it('leaves values undefined (shown as a dash) when nothing was recorded', () => {
+    const s = withData({});
+    expect([s.weightKg, s.temperatureF, s.pulse, s.systolic, s.randomBloodSugar]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it('chief complaints and drugs come from every OPD visit, remarks from its prescriptions', () => {
+    const s = withData({
+      opdVisits: [
+        {
+          chiefComplaints: [{ complaint: 'Cough', duration: '3 weeks' }],
+          drugs: [{ drug: 'Paracetamol', frequency: 'TDS', duration: '5 days' }],
+          prescriptions: [{ remarks: 'Review in a week' }],
+        },
+      ],
+    });
+    expect(s.chiefComplaints).toEqual([
+      { complaint: 'Cough', duration: '3 weeks' },
+      { complaint: '', medication: 'Paracetamol', frequency: 'TDS', duration: '5 days' },
+      { complaint: '', remarks: 'Review in a week' },
+    ]);
+  });
+
+  it('older opdNotes become one row each', () => {
+    const s = withData({
+      opdNotes: [
+        {
+          chiefComplaint: 'Fever',
+          medication: 'Dolo',
+          frequency: 'BD',
+          duration: '3 days',
+          notes: 'Old note',
+        },
+      ],
+    });
+    expect(s.chiefComplaints).toEqual([
+      {
+        complaint: 'Fever',
+        medication: 'Dolo',
+        frequency: 'BD',
+        duration: '3 days',
+        remarks: 'Old note',
+      },
+    ]);
+  });
+
+  it('is empty (so the page says "Nothing Relevant Reported") when there are no visits or notes', () => {
+    expect(withData({}).chiefComplaints).toEqual([]);
+    expect(
+      withData({
+        opdVisits: [
+          {
+            chiefComplaints: [{ complaint: '  ', duration: null }],
+            drugs: [],
+            prescriptions: [{ remarks: null }],
+          },
+        ],
+      }).chiefComplaints,
+    ).toEqual([]);
+  });
+
+  it('clinical signs list only the findings that say Present (any case)', () => {
+    const s = withData({
+      generalExaminations: [
+        {
+          ...EXAM,
+          pallor: 'Present',
+          icterus: 'Absent',
+          cyanosis: 'present',
+          clubbing: null,
+          lymphadenopathy: 'Absent',
+          oedema: 'Present',
+        },
+      ],
+    });
+    expect(s.clinicalSigns).toEqual(['Pallor', 'Cyanosis', 'Oedema']);
+  });
+
+  it("risk factors use the screening list, else the examination's comma-separated text", () => {
+    const none = { ...REAL.screenings[0], keyPopulationRiskFactors: null };
+    const fromExam = withData({
+      screenings: [none],
+      generalExaminations: [{ ...EXAM, keyPopulationRiskFactors: 'Smoker, DIABETES, ' }],
+    });
+    expect(fromExam.riskFactors).toEqual(['Smoker', 'Diabetes']);
+    const both = withData({
+      generalExaminations: [{ ...EXAM, keyPopulationRiskFactors: 'Smoker' }],
+    });
+    expect(both.riskFactors).toContain('Pregnancy'); // screening wins
+    expect(both.riskFactors).not.toContain('Smoker');
+  });
+
+  it('HIV status comes from the screening, else the examination', () => {
+    expect(withData({}).hivStatus).toBe('Positive');
+    const none = { ...REAL.screenings[0], hivStatus: null };
+    expect(
+      withData({ screenings: [none], generalExaminations: [{ ...EXAM, hivStatus: 'NEGATIVE' }] })
+        .hivStatus,
+    ).toBe('Negative');
+    expect(withData({ screenings: [none] }).hivStatus).toBe('Unknown');
+  });
+
+  it('uses the FIRST element of each list as the current record', () => {
+    const first = {
+      ...REAL.screenings[0],
+      visitDate: '2026-09-18T00:00:00',
+      coughMoreThan2Weeks: true,
+    };
+    const second = {
+      ...REAL.screenings[0],
+      visitDate: '2026-10-30T00:00:00',
+      coughMoreThan2Weeks: false,
+    };
+    const s = withData({ screenings: [first, second] });
+    expect(s.tbSymptoms).toEqual(['Cough > 2 weeks']);
+    expect(s.tbScreeningDate).toBe('2026-09-18T00:00:00');
+  });
+});
+
+describe('mapper helpers', () => {
+  it('humanizes enum-like values', () => {
+    expect(humanize('NOT_DONE')).toBe('Not done');
+    expect(humanize('NEGATIVE')).toBe('Negative');
+    expect(humanize(null)).toBeUndefined();
+  });
+  it('parses the JSON-string risk factors and survives bad input', () => {
+    expect(parseRiskFactors('["A","B"]')).toEqual(['A', 'B']);
+    expect(parseRiskFactors('not json')).toEqual([]);
+    expect(parseRiskFactors(null)).toEqual([]);
+  });
+  it('labels unknown risk codes readably', () => {
+    expect(riskLabel('SOMETHING_NEW')).toBe('Something New');
+    expect(riskLabel('HIV_POSITIVE')).toBe('HIV Positive');
+  });
+});
+
+describe('mock round trip (seed -> API shape -> Case)', () => {
+  it('keeps what the page needs for every seed case', () => {
+    for (const seed of seedCases()) {
+      const c = toCase(
+        toApiBeneficiary(seed),
+        { status: seed.status === 'completed' ? 'COMPLETED' : 'PENDING_INITIAL' },
+        toApiAssessments(seed),
+      );
+      expect(c.id).toBe(seed.id.replace(/\D/g, ''));
+      expect(c.summary.tbSymptoms).toEqual(seed.summary.tbSymptoms);
+      expect(c.diagnostics.cxr.result).toBe(seed.diagnostics.cxr.result);
+      expect(c.diagnostics.naat.result).toBe(seed.diagnostics.naat.result);
+      expect(c.assessments.length).toBe(seed.assessments.length);
+      const [a, b] = [c.summary, seed.summary];
+      expect([
+        a.weightKg,
+        a.heightCm,
+        a.bmi,
+        a.temperatureF,
+        a.pulse,
+        a.systolic,
+        a.diastolic,
+        a.randomBloodSugar,
+      ]).toEqual([
+        b.weightKg,
+        b.heightCm,
+        b.bmi,
+        b.temperatureF,
+        b.pulse,
+        b.systolic,
+        b.diastolic,
+        b.randomBloodSugar,
+      ]);
+      expect(a.clinicalSigns).toEqual(b.clinicalSigns);
+      expect(a.chiefComplaints.map((x) => x.complaint)).toEqual(
+        b.chiefComplaints.map((x) => x.complaint),
+      );
+      expect(a.chiefComplaints.map((x) => x.medication)).toEqual(
+        b.chiefComplaints.map((x) => x.medication),
+      );
+      expect(c.status).toBe(seed.status);
+    }
+  });
+});
+
+describe('editing rules (draftEditable) and saved assessments', () => {
+  const draft = {
+    assessmentID: 12,
+    visitNo: null,
+    draft: true,
+    assessmentDate: '2026-11-27',
+    doctorUserID: 2541,
+    doctorName: 'chetan03',
+    specialistType: 'MEDICAL_OFFICER',
+    cxrAvailable: true,
+    cxrQualityAdequate: true,
+    cxrInterpretation: 'Right upper zone opacity',
+    clinicalNotes: 'Cough for 3 weeks',
+    outcome: 'INCONCLUSIVE',
+    adviceNaat: true,
+    adviceRepeatCxr: false,
+    adviceReferHigherCentre: false,
+    adviceOtherInvestigations: true,
+    otherInvestigationDetails: 'CBC and ESR',
+    remarks: null,
+    resultingStatus: null,
+    submittedAt: null,
+    lastSavedAt: '2026-11-27T18:20:00',
+  };
+  const mine = { byDoctor: 'chetan03', mine: true, lockedUntil: '2026-11-28T18:20:00' };
+  const other = { byDoctor: 'Dr X', mine: false, lockedUntil: '2026-11-28T18:20:00' };
+
+  it("the backend's draftEditable decides (true / false)", () => {
+    expect(toCase(REAL, {}, { draft: null, draftEditable: true }).draftEditable).toBeTrue();
+    expect(
+      toCase(REAL, { inReview: mine }, { draft: null, draftEditable: false }).draftEditable,
+    ).toBeFalse();
+  });
+
+  it('without an answer from the server, "I hold the review lock" (from the list) decides', () => {
+    expect(toCase(REAL, { inReview: mine }).draftEditable).toBeTrue();
+    expect(toCase(REAL, { inReview: other }).draftEditable).toBeFalse();
+    expect(toCase(REAL, {}).draftEditable).toBeFalse();
+  });
+
+  it('a completed case is never editable', () => {
+    expect(
+      toCase(REAL, { status: 'COMPLETED', inReview: mine }, { draftEditable: true }).draftEditable,
+    ).toBeFalse();
+  });
+
+  it('keeps who holds the lock', () => {
+    expect(toCase(REAL, { inReview: other }).lock).toEqual(other);
+    expect(toCase(REAL, {}).lock).toBeNull();
+  });
+
+  it('turns the saved draft into form values (advice flags -> advice list)', () => {
+    const c = toCase(REAL, {}, { draft, draftEditable: true });
+    expect(c.hasDraft).toBeTrue();
+    expect(c.draft).toEqual({
+      assessmentDate: '2026-11-27',
+      cxrQualityAdequate: true,
+      interpretationOptions: [],
+      interpretationText: 'Right upper zone opacity',
+      notes: 'Cough for 3 weeks',
+      outcome: 'inconclusive',
+      advice: ['naat', 'other'],
+      otherInvestigationDetails: 'CBC and ESR',
+      remarks: '',
+    });
+  });
+
+  it('has no draft when the API says draft: null', () => {
+    const c = toCase(REAL, {}, { draft: null });
+    expect(c.draft).toBeUndefined();
+    expect(c.hasDraft).toBeFalse();
+  });
+
+  it('lists only submitted assessments as previous visits', () => {
+    const submitted = {
+      ...draft,
+      assessmentID: 9,
+      draft: false,
+      visitNo: 1,
+      submittedAt: '2026-11-20T10:00:00',
+      outcome: 'NORMAL',
+      adviceNaat: false,
+      adviceOtherInvestigations: false,
+    };
+    const c = toCase(REAL, {}, { draft, assessments: [submitted, draft] });
+    expect(c.assessments.length).toBe(1);
+    expect(c.assessments[0]).toEqual(
+      jasmine.objectContaining({
+        id: '9',
+        specialistName: 'chetan03',
+        specialistType: 'Medical Officer (MO)',
+        outcome: 'normal',
+        submittedAt: '2026-11-20T10:00:00',
+      }),
+    );
+    expect(c.assessmentCount).toBe(1);
+  });
+});

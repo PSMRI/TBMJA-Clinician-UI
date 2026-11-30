@@ -123,6 +123,8 @@ const base = (s: Seed): Case => {
     outcome: last?.outcome ?? undefined,
     advice: (last?.advice ?? []) as Advice[],
     assessmentCount: assessments.length,
+    draftEditable: false,
+    lock: null,
     summary: {
       weightKg: s.age >= 15 ? 52 + (s.n % 5) * 4 : 14 + s.age,
       heightCm: s.age >= 15 ? 162 : 90 + s.age * 6,

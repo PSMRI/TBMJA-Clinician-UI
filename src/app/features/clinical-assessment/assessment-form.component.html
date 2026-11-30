@@ -46,7 +46,9 @@
           <z-radio [value]="false">No</z-radio>
         </z-radio-group>
         @if (qualityInadequate()) {
-          <p class="mt-2 rounded-md bg-warning/15 px-3 py-2 text-sm text-warning">
+          <p
+            class="mt-2 rounded-md bg-(--warning-subtle) px-3 py-2 text-sm text-(--warning-emphasis)"
+          >
             Only Remarks can be entered. On submit this case moves to Pending &gt; Re-review.
           </p>
         }
@@ -68,6 +70,7 @@
                 <input
                   type="checkbox"
                   class="sr-only"
+                  [disabled]="!editable()"
                   [checked]="form.controls.interpretation.controls.options.value.includes(t)"
                   (change)="toggle(form.controls.interpretation.controls.options, t)"
                 />
@@ -132,6 +135,7 @@
           <div class="grid gap-2" role="group" aria-labelledby="advice-label">
             @for (a of adviceOptions; track a.value) {
               <z-checkbox
+                [disabled]="!editable()"
                 [zChecked]="form.controls.advice.value.includes(a.value)"
                 (zCheckedChange)="toggle(form.controls.advice, a.value)"
                 >{{ a.label }}</z-checkbox
@@ -178,15 +182,35 @@
 
   <app-previous-visits [assessments]="case().assessments" />
 
-  <div class="flex flex-wrap justify-end gap-2 border-t pt-4">
-    <button type="button" z-button zType="outline" [zDisabled]="saving()" (click)="cancel()">
-      Cancel
-    </button>
-    <button type="button" z-button zType="outline" [zDisabled]="saving()" (click)="save()">
-      Save draft
-    </button>
-    <button type="submit" z-button [zDisabled]="saving()">
-      {{ saving() ? 'Submitting…' : 'Submit' }}
-    </button>
+  <div class="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+    <!-- Draft status: why the last save failed / saving / saved, or "Unsaved changes" after further edits -->
+    <p class="min-h-5 text-xs" role="status" aria-live="polite">
+      @if (draftStatus().state === 'saving') {
+        <span class="text-muted-foreground">Saving draft…</span>
+      } @else if (draftStatus().state === 'error') {
+        <span class="text-destructive">Draft not saved: {{ draftError() }}</span>
+      } @else if (unsaved()) {
+        <span class="text-muted-foreground">Unsaved changes</span>
+      } @else if (draftStatus().state === 'saved') {
+        <span class="text-muted-foreground">Draft saved</span>
+      }
+    </p>
+    <div class="flex flex-wrap gap-2">
+      <button type="button" z-button zType="outline" [zDisabled]="saving()" (click)="cancel()">
+        Cancel
+      </button>
+      <button
+        type="button"
+        z-button
+        zType="outline"
+        [zDisabled]="!editable() || saving() || draftStatus().state === 'saving'"
+        (click)="onSaveDraft()"
+      >
+        Save draft
+      </button>
+      <button type="submit" z-button [zDisabled]="!editable() || saving()">
+        {{ saving() ? 'Submitting…' : 'Submit' }}
+      </button>
+    </div>
   </div>
 </form>

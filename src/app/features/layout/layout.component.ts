@@ -20,11 +20,8 @@ import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
   template: `
     <header class="sticky top-0 z-10 border-b bg-card">
       <div class="mx-auto flex h-14 max-w-[1600px] items-center justify-between px-4 md:px-6">
-        <a routerLink="/home" class="flex items-center gap-2 font-semibold text-primary">
-          <span
-            class="grid size-8 place-items-center rounded-lg bg-primary text-sm font-bold text-primary-foreground"
-            >Rx</span
-          >
+        <a routerLink="/home" class="flex items-center gap-3 font-semibold text-primary">
+          <img class="h-8 w-auto" src="images/MMULOGO.png" alt="Piramal Swasthya" />
           AMRIT Clinical Specialist
         </a>
         <div class="flex items-center gap-4">

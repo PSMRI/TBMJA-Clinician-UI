@@ -26,14 +26,28 @@ describe('authGuard', () => {
     });
   });
 
-  it('redirects to /login when the server rejects or errors', (done) => {
+  it('redirects to /login and clears the session when the check errors (e.g. CORS / server down)', (done) => {
+    const clearSession = jasmine.createSpy('clearSession');
     (
       run({
         token: 't',
         validateSession: () => throwError(() => new Error('x')),
+        clearSession,
       }) as Observable<unknown>
     ).subscribe((r) => {
       expect(path(r)).toBe('/login');
+      expect(clearSession).toHaveBeenCalled(); // otherwise /login bounces back to /home: a loop
+      done();
+    });
+  });
+
+  it('clears the session when the server says it is no longer valid', (done) => {
+    const clearSession = jasmine.createSpy('clearSession');
+    (
+      run({ token: 't', validateSession: () => of(false), clearSession }) as Observable<unknown>
+    ).subscribe((r) => {
+      expect(path(r)).toBe('/login');
+      expect(clearSession).toHaveBeenCalled();
       done();
     });
   });

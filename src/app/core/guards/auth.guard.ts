@@ -10,9 +10,15 @@ export const authGuard: CanActivateFn = () => {
   const toLogin = router.createUrlTree(['/login']);
 
   if (!auth.token) return toLogin;
+  // A failed check must also drop the local session. Otherwise /login still sees a token, bounces
+  // back to /home, the check fails again, and the browser loops between the two forever.
+  const reject = () => {
+    auth.clearSession();
+    return toLogin;
+  };
   return auth.validateSession().pipe(
-    map((ok) => (ok ? true : toLogin)),
-    catchError(() => of(toLogin)),
+    map((ok) => (ok ? true : reject())),
+    catchError(() => of(reject())),
   );
 };
 

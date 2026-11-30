@@ -67,6 +67,7 @@ describe('CasesService.counts', () => {
         type: 'INITIAL',
         sort: 'DATE_LISTED_OLDEST',
         vanID: null,
+        aiInvalidCxr: false,
         search: null,
         page: 0,
         size: 20,

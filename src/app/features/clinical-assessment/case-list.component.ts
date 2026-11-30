@@ -102,22 +102,19 @@ export class CaseListComponent {
         : null,
     sort: SORT_TO_API[this.activeSort()],
     vanID: null,
+    aiInvalidCxr: this.def().aiInvalidCxr,
     search: this.search() || null,
     page: this.activePage() - 1,
     size: PAGE_SIZE,
   }));
 
-  /** Cards on this page (the CXR section keeps only beneficiaries that have a CXR). */
-  protected readonly items = computed(() =>
-    (this.data()?.cases ?? []).map(toCardItem).filter(this.def().include),
-  );
+  protected readonly items = computed(() => (this.data()?.cases ?? []).map(toCardItem));
   protected readonly total = computed(() => this.data()?.total ?? 0);
   protected readonly totalPages = computed(() => Math.max(1, Math.ceil(this.total() / PAGE_SIZE)));
   protected readonly range = computed(() => {
     const total = this.total();
     if (!total) return null;
     const from = (this.activePage() - 1) * PAGE_SIZE + 1;
-    // The server page, before any client-side section filter.
     const onPage = this.data()?.cases.length ?? 0;
     return { from, to: Math.min(total, from + Math.max(onPage, 1) - 1), total };
   });

@@ -1,6 +1,6 @@
 /**
  * The Home cards that open a beneficiary list. Every section shows the same list, detail and
- * assessment screens; they differ only in which beneficiaries are listed and where they live in the URL.
+ * assessment screens; they differ only in which beneficiaries the server lists (`aiInvalidCxr`) and where they live in the URL.
  */
 export type Section = 'all' | 'cxr';
 
@@ -9,7 +9,8 @@ export interface SectionDef {
   path: string;
   title: string;
   description: string;
-  include: (c: { cxrAvailable: boolean }) => boolean;
+  /** Sent as `aiInvalidCxr` to the list API: it splits the cards (false = Clinical Assessment, true = CXR). */
+  aiInvalidCxr: boolean;
   /**
    * Do the list page's tabs show the server's counts (GET clinicalAssessment/counts)? Only the full
    * list can; the CXR list has no count API yet, so its tabs show no numbers.
@@ -23,14 +24,14 @@ export const SECTIONS: Record<Section, SectionDef> = {
     title: 'Clinical Assessment',
     description:
       'Beneficiaries referred for clinical assessment & diagnosis in your mapped location.',
-    include: () => true,
+    aiInvalidCxr: false,
     hasCounts: true,
   },
   cxr: {
     path: '/cxr-assessment',
     title: 'CXR Assessment',
     description: 'Beneficiaries whose chest X-ray (CXR) image is available for review.',
-    include: (c) => c.cxrAvailable,
+    aiInvalidCxr: true,
     hasCounts: false,
   },
 };

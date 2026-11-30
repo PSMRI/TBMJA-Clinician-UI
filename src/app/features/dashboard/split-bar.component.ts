@@ -48,12 +48,12 @@ export class SplitBarComponent {
     const by = this.by();
     const values =
       by === 'sex'
-        ? [b.sex.Male, b.sex.Female, b.sex.Transgender]
+        ? [b.sex.male, b.sex.female, b.sex.transgender]
         : by === 'age'
           ? [b.age.children, b.age.adults, b.age.elderly]
           : by === 'pregnant'
             ? [b.pregnant.yes, b.pregnant.no]
-            : [b.sex.Male + b.sex.Female + b.sex.Transgender];
+            : [b.sex.male + b.sex.female + b.sex.transgender + b.sex.unknown];
     const labels = by === 'none' ? ['All'] : SPLIT_LABELS[by];
     return values.map((value, i) => ({
       value,

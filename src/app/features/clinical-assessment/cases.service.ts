@@ -10,7 +10,6 @@ import {
   AssessmentPayload,
   Case,
   CaseCounts,
-  CaseListItem,
   CaseListPage,
   CaseListRequest,
   ImageAnnotation,
@@ -68,14 +67,6 @@ export class CasesService {
         map(unwrap),
         map((d) => ({ draftEditable: d?.draftEditable ?? true })),
       );
-  }
-
-  /**
-   * Whole line list from a PLACEHOLDER endpoint (`cases/list`) that the backend does not have.
-   * Only the Dashboard still uses it; it fails until a real API exists.
-   */
-  list(): Observable<CaseListItem[]> {
-    return this.http.post<ApiResponse<CaseListItem[]>>(`${this.base}/list`, {}).pipe(map(unwrap));
   }
 
   /**

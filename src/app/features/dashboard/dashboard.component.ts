@@ -1,9 +1,16 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { ADVICE_LABELS, CaseListItem, OUTCOME_LABELS } from '../../core/models/case.model';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
+import { ADVICE_LABELS, OUTCOME_LABELS } from '../../core/models/case.model';
 import { FormsModule } from '@angular/forms';
 import { ZardToggleGroupImports } from 'Common-UI/v2/ui/toggle-group';
-import { CasesService } from '../clinical-assessment/cases.service';
-import { DashboardData, DashboardFilters, Period, computeDashboard } from './dashboard.util';
+import { DashboardService } from './dashboard.service';
+import { DashboardData, PERIODS, Period, VillageOption, periodRange } from './dashboard.util';
 import { SPLIT_COLORS, SPLIT_LABELS, SplitBarComponent, SplitBy } from './split-bar.component';
 import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
 import { ZardFormImports } from 'Common-UI/v2/ui/form';
@@ -11,9 +18,8 @@ import { ZardSelectImports } from 'Common-UI/v2/ui/select';
 
 /**
  * Clinical Assessment indicators (PRD "Dashboard"). Counts follow the Time Period and Village
- * filters and are limited to the specialist's mapped location (server-side scope).
- * Aggregation is done client-side from the line list for now; move to a server endpoint when
- * the dataset grows.
+ * filters and are limited to the specialist's camps. All numbers come from
+ * POST clinicalAssessment/dashboard; the village list from GET clinicalAssessment/dashboard/villages.
  */
 @Component({
   selector: 'app-dashboard',
@@ -57,8 +63,8 @@ import { ZardSelectImports } from 'Common-UI/v2/ui/select';
             (zSelectionChange)="village.set($any($event))"
           >
             <z-select-item zValue="all">All villages</z-select-item>
-            @for (v of villages(); track v) {
-              <z-select-item [zValue]="v">{{ v }}</z-select-item>
+            @for (v of villages(); track v.villageID) {
+              <z-select-item [zValue]="'' + v.villageID">{{ v.villageName }}</z-select-item>
             }
           </z-select>
         </z-form-field>
@@ -154,32 +160,18 @@ import { ZardSelectImports } from 'Common-UI/v2/ui/select';
             <h2 class="text-sm font-medium text-muted-foreground">CXR image reviewed</h2>
             <p class="text-xs text-muted-foreground">
               {{ d.cxrReviewed.reviewed }} of {{ d.cxrReviewed.available }} available images
+              reviewed
             </p>
           </div>
           <p class="text-3xl font-semibold tabular-nums">{{ pct(d.cxrReviewed.pct) }}</p>
         </div>
-        <ul class="mt-4 grid gap-3 md:grid-cols-2">
-          @for (v of d.cxrReviewed.byVillage; track v.village) {
-            <li>
-              <div class="mb-1 flex justify-between text-sm">
-                <span>{{ v.village }}</span>
-                <span class="tabular-nums text-muted-foreground"
-                  >{{ v.reviewed }}/{{ v.available }} ·
-                  <span class="font-semibold text-foreground">{{ pct(v.pct) }}</span></span
-                >
-              </div>
-              <div class="h-3 w-full rounded-full bg-muted">
-                <div
-                  class="h-full rounded-full bg-primary"
-                  [style.width.%]="v.pct ?? 0"
-                  [title]="v.village + ': ' + pct(v.pct)"
-                ></div>
-              </div>
-            </li>
-          } @empty {
-            <li class="text-sm text-muted-foreground">No CXR images in this selection</li>
-          }
-        </ul>
+        <div class="mt-4 h-3 w-full rounded-full bg-muted">
+          <div
+            class="h-full rounded-full bg-primary"
+            [style.width.%]="d.cxrReviewed.pct ?? 0"
+            [title]="pct(d.cxrReviewed.pct)"
+          ></div>
+        </div>
       </section>
     } @else {
       <div class="mt-6 rounded-lg border bg-card p-8 text-center text-sm text-muted-foreground">
@@ -189,12 +181,14 @@ import { ZardSelectImports } from 'Common-UI/v2/ui/select';
   `,
 })
 export class DashboardComponent {
-  private readonly service = inject(CasesService);
+  private readonly service = inject(DashboardService);
 
-  protected readonly rows = signal<CaseListItem[] | null>(null);
+  protected readonly data = signal<DashboardData | null>(null);
   protected readonly loadFailed = signal(false);
-  protected readonly period = signal<Period>('all');
+  protected readonly period = signal<Period>('30d');
+  /** 'all' or a villageID as text (the select works with strings). */
   protected readonly village = signal('all');
+  protected readonly villages = signal<VillageOption[]>([]);
 
   protected readonly split = signal<SplitBy>('none');
   protected readonly splits: { value: SplitBy; label: string }[] = [
@@ -209,35 +203,36 @@ export class DashboardComponent {
 
   protected readonly outcomeLabels = OUTCOME_LABELS;
   protected readonly adviceLabels = ADVICE_LABELS;
-  protected readonly periods: { value: Period; label: string }[] = [
-    { value: 'all', label: 'All time' },
-    { value: 'today', label: 'Today' },
-    { value: '7d', label: 'Last 7 days' },
-    { value: '30d', label: 'Last 30 days' },
-  ];
-
-  protected readonly villages = computed(() =>
-    [...new Set((this.rows() ?? []).map((r) => r.village))].sort(),
-  );
-  private readonly filters = computed<DashboardFilters>(() => ({
-    period: this.period(),
-    village: this.village(),
-  }));
-  protected readonly data = computed(() => {
-    const rows = this.rows();
-    return rows ? computeDashboard(rows, this.filters()) : null;
-  });
+  protected readonly periods = PERIODS;
+  /** Bumped by Retry to reload with the same filters. */
+  private readonly reload = signal(0);
 
   constructor() {
-    this.load();
+    // The village list is short and does not depend on the period.
+    this.service
+      .villages()
+      .subscribe({ next: (v) => this.villages.set(v), error: () => undefined });
+    effect((onCleanup) => {
+      const period = this.period();
+      const village = this.village();
+      this.reload();
+      this.loadFailed.set(false);
+      this.data.set(null);
+      const sub = this.service
+        .indicators({
+          ...periodRange(period),
+          ...(village === 'all' ? {} : { villageID: Number(village) }),
+        })
+        .subscribe({
+          next: (d) => this.data.set(d),
+          error: () => this.loadFailed.set(true),
+        });
+      onCleanup(() => sub.unsubscribe());
+    });
   }
 
   protected load(): void {
-    this.loadFailed.set(false);
-    this.rows.set(null);
-    this.service
-      .list()
-      .subscribe({ next: (r) => this.rows.set(r), error: () => this.loadFailed.set(true) });
+    this.reload.update((n) => n + 1);
   }
 
   protected kpis(d: DashboardData) {

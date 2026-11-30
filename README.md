@@ -34,7 +34,7 @@ The listing page is server-driven. Tab numbers (Pending / Completed / Initial / 
 
 Not in the responses yet, so they fall back to empty: field notes, the CXR **image address** (the DICOM viewer stays hidden until it is provided), past assessments, drafts and saved annotations.
 
-Known gaps: the camp (`vanID`) filter is supported by the API but has no UI yet (no camp-list endpoint known); the **CXR Assessment** section filters each server page client-side (the API has no CXR filter), so its tab numbers are hidden and page sizes vary; only the dashboard still uses a placeholder endpoint (`cases/list`).
+Known gaps: the camp (`vanID`) filter is supported by the API but has no UI yet (no camp-list endpoint known); the **CXR Assessment** list is the same API call with `aiInvalidCxr: true` (Clinical Assessment sends `false`); its tab numbers are hidden until a count API exists for it.
 
 ## Authentication (same flow and APIs as MMU-UI)
 
@@ -87,7 +87,7 @@ Flow: **Home > Clinical Assessment card > Line listing (Pending / Completed) > B
   2. *Diagnostics and CXR image viewer* (CXR result/date or reason not conducted, DICOM viewer, CXR AI report PDF, NAAT, Cy-TB and liquid culture only when available). All read-only.
   3. *Clinical Assessment Form* (visit dropdown, header, CXR quality, free-text interpretation, notes, outcome, advice, remarks). Entry button: *Start Assessment* / *Continue Draft* / *Review New Evidence*.
 - **After Submit** the backend decides where the case goes and returns its `status` (`COMPLETED` -> Completed tab; `PENDING_RE_REVIEW` -> Pending > Re-review) plus any retest it raised, which the page shows in the confirmation.
-- **Dashboard** - indicators 1-4 and 6-8 with Time Period and Village filters and Sex / Age / Pregnant breakdowns.
+- **Dashboard** - `POST clinicalAssessment/dashboard` (indicators 1-4 and 6-8, Sex / Age / Pregnant breakdowns) with Time Period (sent as fromDate/toDate) and Village (`GET clinicalAssessment/dashboard/villages`, sent as villageID) filters. The camp (`vanID`) filter is supported by the API but has no UI yet. Response mapping lives in `dashboard.util.ts`.
 - **Removed:** the CDSS knowledge-base calls (`kb/cxr-interpretation`, `kb/assessment-terms`) - those APIs do not exist, so the interpretation is free text only (no option chips, no auto-complete suggestions). The PRD asks for speech-to-text on text fields; the in-app mic button was removed - use the OS/keyboard dictation, or re-add via `assisted-textarea.component.ts`.
 
 ## Architecture (mirrors MMU-UI, modernised)
@@ -128,7 +128,7 @@ Session expiry (401 or 5002) is funnelled through `SessionTimeoutService.expire(
 
 - `src/environments/environment*.ts` set the two services (`authApiUrl` = AMRIT Common-API, `apiBaseUrl` = Clinical Assessment API), `extendSessionUrl`, `encKey`, `skipNgrokWarning` (dev tunnels only) and the viewer flags. There is **no mock backend**: nothing is served in the browser and no sample data ships with the app.
 - All Clinical Assessment HTTP is in `features/clinical-assessment/cases.service.ts`; request / response shapes are mapped in `*.mapper.ts` next to it. Auth is in `core/services/auth.service.ts`.
-- Still on **placeholder endpoints with no backend yet** (these screens fail until real APIs exist): the Dashboard (`cases/list`, called only when the Dashboard page is opened) and saving X-ray annotations (`cases/:id/annotations`).
+- Still on **placeholder endpoints with no backend yet** (these screens fail until real APIs exist): saving X-ray annotations (`cases/:id/annotations`).
 - The DICOM viewer needs the **CXR image address** from the backend (not in any response yet); until then it stays hidden. Image requests already carry the `Authorization` header (`CornerstoneEngine.initDicomLoader`), and the address must be reachable by the browser (WADO-URI, or a proxy in front of PACS).
 
 ## DICOM viewer & annotations (future-proofing)
@@ -162,7 +162,7 @@ Implemented as written unless listed here - please confirm with product / clinic
 4. **Advice rules overlap.** "Referred to a specialist" -> Completed; if NAAT / Repeat CXR / Other is also ticked the case stays Pending > Re-review.
 5. **Save draft** is not a button in the PRD but is implied ("Continue Draft", "without saving changes since the last draft").
 6. **Temperature labels** (Hypothermia < 95, Normal <= 99.5, Fever > 99.5 deg F) and the **remarks "alphanumeric"** rule (letters, digits, spaces and . , - / ( ) allowed) are assumptions.
-7. **Dashboard** numbering skips indicator 5 in the PRD; outcome % is out of cases with an assigned outcome; aggregation runs client-side.
+7. **Dashboard** numbering skips indicator 5 in the PRD; outcome % is out of cases with an assigned outcome.
 8. **Out of scope here:** offline mode, Confirmed TB Cases / NAAT / Digital CXR modules (only routing flags exist), role-based module hiding beyond this single role, the real API contract.
 
 ## Known gaps (intentional for this first cut)

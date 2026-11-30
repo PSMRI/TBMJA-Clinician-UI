@@ -61,6 +61,8 @@ export interface CaseListRequest {
   type?: ApiCaseType | null;
   sort?: ApiCaseSort | null;
   vanID?: number | null;
+  /** false = Clinical Assessment card, true = CXR Assessment card. */
+  aiInvalidCxr: boolean;
   search?: string | null;
   page?: number;
   size?: number;

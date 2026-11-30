@@ -94,6 +94,7 @@ describe('CaseListComponent (server-driven)', () => {
       type: 'INITIAL',
       sort: 'DATE_LISTED_OLDEST',
       vanID: null,
+      aiInvalidCxr: false,
       search: null,
       page: 0,
       size: 20,
@@ -136,9 +137,13 @@ describe('CaseListComponent (server-driven)', () => {
     );
   });
 
-  it('the CXR section lists only beneficiaries with a CXR and hides the (all-cases) tab counts', () => {
-    const { el, text } = setup(page, 'cxr');
-    expect(el.querySelectorAll('app-case-card').length).toBe(1);
+  it('Clinical Assessment sends aiInvalidCxr: false', () => {
+    expect(setup(page).requests[0]).toEqual(jasmine.objectContaining({ aiInvalidCxr: false }));
+  });
+
+  it('CXR Assessment sends aiInvalidCxr: true and hides the (all-cases) tab counts', () => {
+    const { requests, text } = setup(page, 'cxr');
+    expect(requests[0]).toEqual(jasmine.objectContaining({ aiInvalidCxr: true }));
     expect(text()).not.toContain('Pending 57');
     expect(text()).toContain('CXR Assessment');
   });

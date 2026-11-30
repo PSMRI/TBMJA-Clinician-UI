@@ -1,7 +1,6 @@
 import { AssessmentPayload } from '../../core/models/case.model';
 import {
   AssessmentResult,
-  adviceFromApi,
   describeResult,
   interpretationText,
   isCompleted,
@@ -178,10 +177,8 @@ describe('result helpers', () => {
     expect(isCompleted(result({ status: 'PENDING_RE_REVIEW' }))).toBeFalse();
   });
 
-  it('reverses the enums (used by the mock)', () => {
+  it('maps the backend outcome enum back to the form value', () => {
     expect(outcomeFromApi('SUGGESTIVE_OF_TB')).toBe('abnormal-tb');
     expect(outcomeFromApi(undefined)).toBeNull();
-    expect(adviceFromApi('NAAT')).toBe('naat');
-    expect(adviceFromApi('OTHER_INVESTIGATIONS')).toBe('other');
   });
 });

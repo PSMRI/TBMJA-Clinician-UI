@@ -126,7 +126,7 @@ export class CaseListComponent {
    * Tab numbers are the server's totals for ALL beneficiaries, so they are only shown in the
    * full list; the CXR section is a subset and has no server count yet.
    */
-  protected readonly showCounts = computed(() => this.def().path === SECTIONS['all'].path);
+  protected readonly showCounts = computed(() => this.def().hasCounts);
 
   protected readonly sortOptions: { value: Sort; label: string }[] = [
     { value: 'oldest', label: 'Date listed (oldest first)' },

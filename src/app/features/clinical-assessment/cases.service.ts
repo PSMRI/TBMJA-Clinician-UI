@@ -4,6 +4,7 @@ import { Observable, catchError, forkJoin, map, of } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../../core/models/api.model';
 import {
+  ApiAssessmentDraft,
   ApiAssessmentsResponse,
   ApiBeneficiaryDetail,
   AssessmentPayload,
@@ -69,15 +70,12 @@ export class CasesService {
       );
   }
 
-  /** Line list for the specialist's mapped location (server-scoped). */
-  list(options: { silent?: boolean } = {}): Observable<CaseListItem[]> {
-    return this.http
-      .post<ApiResponse<CaseListItem[]>>(
-        `${this.base}/list`,
-        {},
-        options.silent ? { headers: { [SKIP_ERROR_DIALOG]: '1' } } : {},
-      )
-      .pipe(map(unwrap));
+  /**
+   * Whole line list from a PLACEHOLDER endpoint (`cases/list`) that the backend does not have.
+   * Only the Dashboard still uses it; it fails until a real API exists.
+   */
+  list(): Observable<CaseListItem[]> {
+    return this.http.post<ApiResponse<CaseListItem[]>>(`${this.base}/list`, {}).pipe(map(unwrap));
   }
 
   /**
@@ -94,7 +92,7 @@ export class CasesService {
       .get<ApiResponse<ApiBeneficiaryDetail>>(`${base}/beneficiary`)
       .pipe(map(unwrap));
     const assessments$ = this.http
-      .get<ApiResponse<ApiAssessmentsResponse>>(`${base}/assessments`, {
+      .get<ApiResponse<ApiAssessmentsResponse | ApiAssessmentDraft[]>>(`${base}/assessments`, {
         headers: { [SKIP_ERROR_DIALOG]: '1' },
       })
       .pipe(

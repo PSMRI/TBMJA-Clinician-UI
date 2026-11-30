@@ -14,7 +14,7 @@ const ITERATIONS = 1989;
 /** Shared passphrase used by all AMRIT front-ends for the login payload (client-side obfuscation, not a secret). */
 export const LOGIN_PASSPHRASE = 'Piramal12Piramal';
 
-const deriveKey = (passPhrase: string, saltHex: string) =>
+export const deriveKey = (passPhrase: string, saltHex: string) =>
   CryptoJS.PBKDF2(passPhrase, CryptoJS.enc.Hex.parse(saltHex), {
     hasher: CryptoJS.algo.SHA512,
     keySize: KEY_SIZE_BITS / 32,
@@ -28,17 +28,4 @@ export function encryptPassword(plainText: string, passPhrase = LOGIN_PASSPHRASE
     iv: CryptoJS.enc.Hex.parse(iv),
   });
   return salt + iv + encrypted.ciphertext.toString(CryptoJS.enc.Base64);
-}
-
-/** Inverse of {@link encryptPassword}. Only the in-browser mock backend needs this. */
-export function decryptPassword(payload: string, passPhrase = LOGIN_PASSPHRASE): string {
-  const saltHex = payload.slice(0, (KEY_SIZE_BITS / 8) * 2);
-  const ivHex = payload.slice(saltHex.length, saltHex.length + (IV_SIZE_BITS / 8) * 2);
-  const cipherB64 = payload.slice(saltHex.length + ivHex.length);
-  const params = CryptoJS.lib.CipherParams.create({
-    ciphertext: CryptoJS.enc.Base64.parse(cipherB64),
-  });
-  return CryptoJS.AES.decrypt(params, deriveKey(passPhrase, saltHex), {
-    iv: CryptoJS.enc.Hex.parse(ivHex),
-  }).toString(CryptoJS.enc.Utf8);
 }

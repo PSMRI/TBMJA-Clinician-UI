@@ -9,7 +9,6 @@ import {
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
-import { environment } from '../../../environments/environment';
 import { AuthService } from '../../core/services/auth.service';
 import { ConfirmationService } from '../../core/services/confirmation.service';
 import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
@@ -29,8 +28,6 @@ export class LoginComponent {
   private readonly router = inject(Router);
   private readonly confirmation = inject(ConfirmationService);
 
-  /** Demo credentials hint - never shown in production builds. */
-  protected readonly showDemoHint = !environment.production;
   private readonly userNameInput =
     viewChild.required<ElementRef<HTMLInputElement>>('userNameInput');
 

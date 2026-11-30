@@ -32,14 +32,20 @@ import { CasesService } from './cases.service';
 import { SECTIONS, Section, sectionOf } from './sections';
 import { ClinicalSummaryComponent } from './clinical-summary.component';
 import { DiagnosticsComponent } from './diagnostics.component';
-import { KnowledgeBaseService } from './knowledge-base.service';
-import { PreviousVisitsComponent } from './previous-visits.component';
 import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
+import { ZardFormImports } from 'Common-UI/v2/ui/form';
+import { ZardSelectImports } from 'Common-UI/v2/ui/select';
 
 /**
  * Beneficiary screen (PRD): three collapsible sections - Clinical Summary,
  * Diagnostics & CXR viewer, Clinical Assessment Form. Everything above the form is read-only.
  */
+/** Value of the visit dropdown's "current assessment" entry. */
+const CURRENT_VISIT = 'current';
+
+const shortDate = (iso: string): string =>
+  new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+
 @Component({
   selector: 'app-case-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -50,8 +56,9 @@ import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
     ClinicalSummaryComponent,
     DiagnosticsComponent,
     AssessmentFormComponent,
-    PreviousVisitsComponent,
     ZardButtonComponent,
+    ZardFormImports,
+    ZardSelectImports,
   ],
   templateUrl: './case-detail.component.html',
 })
@@ -63,7 +70,6 @@ export class CaseDetailComponent implements HasUnsavedChanges {
   protected readonly def = computed(() => SECTIONS[sectionOf(this.section())]);
 
   private readonly service = inject(CasesService);
-  private readonly kb = inject(KnowledgeBaseService);
   private readonly confirmation = inject(ConfirmationService);
   private readonly router = inject(Router);
   protected readonly auth = inject(AuthService);
@@ -73,6 +79,36 @@ export class CaseDetailComponent implements HasUnsavedChanges {
   protected readonly loadFailed = signal(false);
   protected readonly saving = signal(false);
   protected readonly reviewing = signal(false);
+
+  /** Which visit the Clinical Assessment Form shows: the editable current one, or a submitted one by id. */
+  protected readonly selectedVisit = signal<string>(CURRENT_VISIT);
+  /** Submitted visits (oldest first) plus, for an open case, the current assessment. */
+  protected readonly visitOptions = computed(() => {
+    const c = this.c();
+    if (!c) return [];
+    const past = c.assessments.map((a, i) => {
+      const outcome = a.outcome ? OUTCOME_LABELS[a.outcome] : '';
+      const date = shortDate(a.submittedAt || a.assessmentDate);
+      return {
+        value: a.id,
+        label: `Visit ${a.visitNo ?? i + 1} · ${date}${outcome ? ' · ' + outcome : ''}`,
+      };
+    });
+    const current =
+      c.status === 'pending'
+        ? [
+            {
+              value: CURRENT_VISIT,
+              label: `Visit ${c.assessments.length + 1} · ${c.hasDraft ? 'draft in progress' : 'new assessment'}`,
+            },
+          ]
+        : [];
+    return [...past, ...current];
+  });
+  /** The submitted visit being viewed (read-only), if one is selected. */
+  protected readonly viewedVisit = computed(
+    () => this.c()?.assessments.find((a) => a.id === this.selectedVisit()) ?? null,
+  );
   /** Which message the assessment section shows: editable / needs-review / locked-other. */
   protected readonly lockState = computed(() => {
     const c = this.c();
@@ -125,7 +161,12 @@ export class CaseDetailComponent implements HasUnsavedChanges {
   protected load(): void {
     this.loadFailed.set(false);
     this.service.get(this.id(), this.listing).subscribe({
-      next: (c) => this.c.set(c),
+      next: (c) => {
+        this.c.set(c);
+        // An open case starts on the editable current assessment; a completed one on its latest visit.
+        const last = c.assessments.at(-1);
+        this.selectedVisit.set(c.status === 'completed' && last ? last.id : CURRENT_VISIT);
+      },
       error: () => this.loadFailed.set(true),
     });
   }
@@ -135,6 +176,7 @@ export class CaseDetailComponent implements HasUnsavedChanges {
   }
 
   protected start(): void {
+    if (this.c()?.status === 'pending') this.selectedVisit.set(CURRENT_VISIT);
     this.formOpen.set(true);
     setTimeout(() =>
       document.getElementById('assessment')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
@@ -238,11 +280,6 @@ export class CaseDetailComponent implements HasUnsavedChanges {
             this.saving.set(false);
             this.submittedOk = true;
             this.form()?.markSaved(); // so the unsaved-changes guard doesn't fire on the redirect below
-            // New interpretations missing from the CDSS knowledge base get added (PRD). Best effort.
-            if (payload.interpretationText)
-              this.kb
-                .contribute('cxr-interpretation', payload.interpretationText)
-                .subscribe({ error: () => undefined });
             toast.success(describeResult(res));
             this.router.navigate([this.def().path], {
               queryParams: isCompleted(res)

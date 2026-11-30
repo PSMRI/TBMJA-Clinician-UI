@@ -85,59 +85,99 @@
             Assessment completed{{ x.outcome ? ' — ' + outcomeLabels[x.outcome] : '' }}. It is
             read-only.
           </p>
-          <app-previous-visits [assessments]="x.assessments" />
-        } @else if (auth.user(); as user) {
-          @switch (lockState()) {
-            @case ('needs-review') {
-              <div
-                role="status"
-                class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted px-4 py-3 text-sm"
-              >
-                <span
-                  >Mark this beneficiary as <b>in review</b> to edit the assessment. Until then the
-                  form is read-only.</span
-                >
-                <button
-                  type="button"
-                  z-button
-                  zSize="sm"
-                  [zLoading]="reviewing()"
-                  [zDisabled]="reviewing()"
-                  (click)="takeReview()"
-                >
-                  Review
-                </button>
-              </div>
-            }
-            @case ('locked-other') {
-              <div role="status" class="mb-4 rounded-md border bg-muted px-4 py-3 text-sm">
-                In review by <b>{{ x.lock?.byDoctor || 'another doctor' }}</b>
-                @if (x.lock?.lockedUntil) {
-                  until {{ x.lock?.lockedUntil | date: 'dd MMM, h:mm a' }}
+        }
+
+        <!-- One entry per submitted visit, plus the current assessment while the case is open. -->
+        @if (visitOptions().length > 1) {
+          <z-form-field class="mb-4 max-w-xl">
+            <z-form-label>Visit</z-form-label>
+            <z-select
+              class="w-full"
+              aria-label="Visit"
+              [zValue]="selectedVisit()"
+              (zSelectionChange)="selectedVisit.set($any($event))"
+            >
+              @for (o of visitOptions(); track o.value) {
+                <z-select-item [zValue]="o.value">{{ o.label }}</z-select-item>
+              }
+            </z-select>
+          </z-form-field>
+        }
+
+        @if (auth.user(); as user) {
+          <!-- The current assessment stays mounted (just hidden) while a past visit is viewed,
+               so unsaved edits are not lost by looking at another visit. -->
+          @if (x.status === 'pending') {
+            <div [hidden]="selectedVisit() !== 'current'">
+              @switch (lockState()) {
+                @case ('needs-review') {
+                  <div
+                    role="status"
+                    class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted px-4 py-3 text-sm"
+                  >
+                    <span
+                      >Mark this beneficiary as <b>in review</b> to edit the assessment. Until then
+                      the form is read-only.</span
+                    >
+                    <button
+                      type="button"
+                      z-button
+                      zSize="sm"
+                      [zLoading]="reviewing()"
+                      [zDisabled]="reviewing()"
+                      (click)="takeReview()"
+                    >
+                      Review
+                    </button>
+                  </div>
                 }
-                . The assessment is read-only for you.
-              </div>
-            }
-            @case ('editable') {
-              <p class="mb-4 text-xs text-muted-foreground">
-                You are reviewing this beneficiary{{
-                  x.lock?.lockedUntil
-                    ? ' until ' + (x.lock?.lockedUntil | date: 'dd MMM, h:mm a')
-                    : ''
-                }}.
-              </p>
+                @case ('locked-other') {
+                  <div role="status" class="mb-4 rounded-md border bg-muted px-4 py-3 text-sm">
+                    In review by <b>{{ x.lock?.byDoctor || 'another doctor' }}</b>
+                    @if (x.lock?.lockedUntil) {
+                      until {{ x.lock?.lockedUntil | date: 'dd MMM, h:mm a' }}
+                    }
+                    . The assessment is read-only for you.
+                  </div>
+                }
+                @case ('editable') {
+                  <p class="mb-4 text-xs text-muted-foreground">
+                    You are reviewing this beneficiary{{
+                      x.lock?.lockedUntil
+                        ? ' until ' + (x.lock?.lockedUntil | date: 'dd MMM, h:mm a')
+                        : ''
+                    }}.
+                  </p>
+                }
+              }
+              <app-assessment-form
+                [case]="x"
+                [specialist]="user"
+                [saving]="saving()"
+                [editable]="x.draftEditable"
+                (submitted)="submit($event)"
+                [draftStatus]="draftStatus()"
+                (saveDraft)="saveDraft($event)"
+                (closed)="closeForm()"
+              />
+            </div>
+          }
+
+          @if (viewedVisit(); as v) {
+            <p class="mb-4 text-xs text-muted-foreground">
+              Submitted by <b>{{ v.specialistName }}</b> ({{ v.specialistType }}) on
+              {{ v.submittedAt | date: 'dd MMM yyyy, h:mm a' }}. Read-only.
+            </p>
+            @for (id of [v.id]; track id) {
+              <app-assessment-form
+                [case]="x"
+                [specialist]="user"
+                [prefill]="v"
+                [editable]="false"
+                [showActions]="false"
+              />
             }
           }
-          <app-assessment-form
-            [case]="x"
-            [specialist]="user"
-            [saving]="saving()"
-            [editable]="x.draftEditable"
-            (submitted)="submit($event)"
-            [draftStatus]="draftStatus()"
-            (saveDraft)="saveDraft($event)"
-            (closed)="closeForm()"
-          />
         }
       </app-collapsible-section>
     </div>

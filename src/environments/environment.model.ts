@@ -12,8 +12,6 @@ export interface Environment {
    * config must allow it, and real servers have no use for it.
    */
   skipNgrokWarning: boolean;
-  /** Serve responses from the in-browser mock backend instead of real HTTP. */
-  useMockApi: boolean;
   /** Idle time (ms) after which the "session about to expire" prompt shows. */
   sessionWarnAfterMs: number;
   /** Viewer feature flags - flip on as each capability is productised. */

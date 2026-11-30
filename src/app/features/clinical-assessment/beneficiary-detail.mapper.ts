@@ -1,6 +1,7 @@
 import { assessmentToPayload, assessmentToRecord } from './assessment-api.mapper';
 import {
   ApiAppTest,
+  ApiAssessmentDraft,
   ApiAssessmentsResponse,
   ApiBeneficiaryDetail,
   ApiGeneralExamination,
@@ -140,8 +141,6 @@ function buildDiagnostics(d: ApiBeneficiaryDetail): Diagnostics {
       result: cxrResult,
       date: test?.visitDate,
       notConductedReason: cxrNotConducted,
-      imageUrl: d.extras?.cxr?.imageUrl,
-      aiReportUrl: d.extras?.cxr?.aiReportUrl,
     },
     naat: {
       result: naatResult,
@@ -268,7 +267,6 @@ function buildSummary(d: ApiBeneficiaryDetail): ClinicalSummary {
     // Field notes have no source in the documented response yet.
     fieldNotes: [],
     tbScreeningDate: screening?.visitDate ?? '',
-    ...d.extras?.summary,
   };
 }
 
@@ -301,34 +299,58 @@ const naatStatusOf = (r: string | undefined): NaatStatus =>
       ? 'negative'
       : 'not-done';
 
+/**
+ * The assessments API returns `data` as a flat list (a draft has `draft: true`, a submitted visit
+ * `draft: false` + `visitNo`); an object form `{draft, draftEditable, assessments}` is tolerated too.
+ * Submitted visits come back oldest first, drafts by save time (latest last).
+ */
+export function splitAssessments(saved: ApiAssessmentsResponse | ApiAssessmentDraft[] | null): {
+  drafts: ApiAssessmentDraft[];
+  submitted: ApiAssessmentDraft[];
+  draftEditable?: boolean;
+} {
+  const list = Array.isArray(saved)
+    ? saved
+    : [...(saved?.assessments ?? []), ...(saved?.draft ? [saved.draft] : [])];
+  const byVisit = (a: ApiAssessmentDraft, b: ApiAssessmentDraft) =>
+    (a.visitNo ?? 0) - (b.visitNo ?? 0) || a.assessmentID - b.assessmentID;
+  const bySaved = (a: ApiAssessmentDraft, b: ApiAssessmentDraft) =>
+    (a.lastSavedAt ?? '').localeCompare(b.lastSavedAt ?? '') || a.assessmentID - b.assessmentID;
+  return {
+    drafts: list.filter((a) => a.draft).sort(bySaved),
+    submitted: list.filter((a) => !a.draft).sort(byVisit),
+    draftEditable: Array.isArray(saved) ? undefined : saved?.draftEditable,
+  };
+}
+
 /** Builds the beneficiary page's model from the detail API response. */
 export function toCase(
   d: ApiBeneficiaryDetail,
   listing: ListingContext = {},
-  saved: ApiAssessmentsResponse | null = null,
+  saved: ApiAssessmentsResponse | ApiAssessmentDraft[] | null = null,
 ): Case {
   const p = d.profile;
   const summary = buildSummary(d);
-  const diagnostics = d.extras?.diagnostics ?? buildDiagnostics(d);
+  const diagnostics = buildDiagnostics(d);
   const g = guardian(d);
   const addr = p.currentAddress ?? p.permanentAddress;
   const raw = listing.status ?? '';
-  const completed = d.extras?.status
-    ? d.extras.status === 'completed'
-    : raw.startsWith('COMPLETED');
+  const completed = raw.startsWith('COMPLETED');
   const pendingType: PendingType | undefined = completed
     ? undefined
-    : (d.extras?.pendingType ?? (raw.includes('RE_REVIEW') ? 're-review' : 'initial'));
+    : raw.includes('RE_REVIEW')
+      ? 're-review'
+      : 'initial';
   const latest = d.screenings[0];
-  const assessments = (saved?.assessments ?? [])
-    .filter((a) => a.draft === false)
-    .map(assessmentToRecord);
-  const draft = saved?.draft ? assessmentToPayload(saved.draft) : undefined;
+  const { drafts, submitted, draftEditable: serverEditable } = splitAssessments(saved);
+  // Oldest first, so the last entry is the latest visit.
+  const assessments = submitted.map(assessmentToRecord);
+  const latestDraft = drafts[drafts.length - 1];
+  const draft = latestDraft ? assessmentToPayload(latestDraft) : undefined;
   const lock = listing.inReview ?? null;
   // The backend's own answer wins; otherwise "I hold the lock" from the list card.
   const draftEditable =
-    !completed &&
-    (typeof saved?.draftEditable === 'boolean' ? saved.draftEditable : lock?.mine === true);
+    !completed && (typeof serverEditable === 'boolean' ? serverEditable : lock?.mine === true);
 
   return {
     id: String(d.caseID),
@@ -348,7 +370,7 @@ export function toCase(
     status: completed ? 'completed' : 'pending',
     pendingType,
     hasDraft: !!draft,
-    hasNewEvidence: d.extras?.hasNewEvidence ?? listing.hasNewEvidence ?? false,
+    hasNewEvidence: listing.hasNewEvidence ?? false,
     tbSymptomStatus:
       (latest?.symptomatic ?? summary.tbSymptoms.length > 0) ? 'symptomatic' : 'asymptomatic',
     cxrStatus: cxrStatusOf(diagnostics.cxr.result),
@@ -363,6 +385,5 @@ export function toCase(
     draft,
     draftEditable,
     lock,
-    annotations: d.extras?.annotations,
   };
 }

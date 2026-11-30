@@ -57,35 +57,13 @@
       @if (!qualityInadequate()) {
         <div formGroupName="interpretation">
           <z-form-label>Clinical interpretation of CXR</z-form-label>
-          <div class="flex flex-wrap gap-2" role="group" aria-label="Interpretation options">
-            @for (t of interpretationTerms(); track t) {
-              <label
-                class="flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1 text-sm"
-                [class]="
-                  form.controls.interpretation.controls.options.value.includes(t)
-                    ? 'border-primary bg-primary/10 text-primary'
-                    : 'hover:bg-accent'
-                "
-              >
-                <input
-                  type="checkbox"
-                  class="sr-only"
-                  [disabled]="!editable()"
-                  [checked]="form.controls.interpretation.controls.options.value.includes(t)"
-                  (change)="toggle(form.controls.interpretation.controls.options, t)"
-                />
-                {{ t }}
-              </label>
-            }
-          </div>
-          <div class="mt-2">
+          <div class="mt-1">
             <app-assisted-textarea
               inputId="interpretationText"
               [control]="form.controls.interpretation.controls.text"
               [rows]="3"
               [maxLength]="500"
-              placeholder="Additional interpretation (free text)"
-              [suggestions]="interpretationTerms()"
+              placeholder="Enter your interpretation of the X-ray"
             />
           </div>
           @if (err('interpretation'); as e) {
@@ -103,7 +81,6 @@
           [control]="form.controls.notes"
           [rows]="5"
           [maxLength]="1000"
-          [suggestions]="assessmentTerms()"
           placeholder="Enter your assessment (min. 10 characters)"
         />
         @if (err('notes'); as e) {
@@ -180,37 +157,37 @@
     </z-form-field>
   </fieldset>
 
-  <app-previous-visits [assessments]="case().assessments" />
-
-  <div class="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-    <!-- Draft status: why the last save failed / saving / saved, or "Unsaved changes" after further edits -->
-    <p class="min-h-5 text-xs" role="status" aria-live="polite">
-      @if (draftStatus().state === 'saving') {
-        <span class="text-muted-foreground">Saving draft…</span>
-      } @else if (draftStatus().state === 'error') {
-        <span class="text-destructive">Draft not saved: {{ draftError() }}</span>
-      } @else if (unsaved()) {
-        <span class="text-muted-foreground">Unsaved changes</span>
-      } @else if (draftStatus().state === 'saved') {
-        <span class="text-muted-foreground">Draft saved</span>
-      }
-    </p>
-    <div class="flex flex-wrap gap-2">
-      <button type="button" z-button zType="outline" [zDisabled]="saving()" (click)="cancel()">
-        Cancel
-      </button>
-      <button
-        type="button"
-        z-button
-        zType="outline"
-        [zDisabled]="!editable() || saving() || draftStatus().state === 'saving'"
-        (click)="onSaveDraft()"
-      >
-        Save draft
-      </button>
-      <button type="submit" z-button [zDisabled]="!editable() || saving()">
-        {{ saving() ? 'Submitting…' : 'Submit' }}
-      </button>
+  @if (showActions()) {
+    <div class="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+      <!-- Draft status: why the last save failed / saving / saved, or "Unsaved changes" after further edits -->
+      <p class="min-h-5 text-xs" role="status" aria-live="polite">
+        @if (draftStatus().state === 'saving') {
+          <span class="text-muted-foreground">Saving draft…</span>
+        } @else if (draftStatus().state === 'error') {
+          <span class="text-destructive">Draft not saved: {{ draftError() }}</span>
+        } @else if (unsaved()) {
+          <span class="text-muted-foreground">Unsaved changes</span>
+        } @else if (draftStatus().state === 'saved') {
+          <span class="text-muted-foreground">Draft saved</span>
+        }
+      </p>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" z-button zType="outline" [zDisabled]="saving()" (click)="cancel()">
+          Cancel
+        </button>
+        <button
+          type="button"
+          z-button
+          zType="outline"
+          [zDisabled]="!editable() || saving() || draftStatus().state === 'saving'"
+          (click)="onSaveDraft()"
+        >
+          Save draft
+        </button>
+        <button type="submit" z-button [zDisabled]="!editable() || saving()">
+          {{ saving() ? 'Submitting…' : 'Submit' }}
+        </button>
+      </div>
     </div>
-  </div>
+  }
 </form>

@@ -1,6 +1,4 @@
 import { ApiBeneficiaryDetail, ApiGeneralExamination } from '../../core/models/case.model';
-import { seedCases } from '../../core/mock/mock-data';
-import { toApiAssessments, toApiBeneficiary } from '../../core/mock/mock-list';
 import { humanize, parseRiskFactors, riskLabel, toCase } from './beneficiary-detail.mapper';
 
 const address = {
@@ -269,17 +267,6 @@ describe('toCase (real beneficiary response)', () => {
     expect(no.diagnostics.cxr.notConductedReason).toBe('Pregnant - Advised by MO');
     expect(no.diagnostics.cxr.result).toBeUndefined();
   });
-
-  it('uses the extras block (mock / future endpoints) for what the API does not carry', () => {
-    const withExtras = toCase({
-      ...REAL,
-      extras: { cxr: { imageUrl: 'dicom/x.dcm' }, status: 'completed', summary: { weightKg: 60 } },
-    });
-    expect(withExtras.diagnostics.cxr.imageUrl).toBe('dicom/x.dcm');
-    expect(withExtras.cxrAvailable).toBeTrue();
-    expect(withExtras.status).toBe('completed');
-    expect(withExtras.summary.weightKg).toBe(60);
-  });
 });
 
 describe('Clinical Summary field mapping', () => {
@@ -473,51 +460,6 @@ describe('mapper helpers', () => {
   });
 });
 
-describe('mock round trip (seed -> API shape -> Case)', () => {
-  it('keeps what the page needs for every seed case', () => {
-    for (const seed of seedCases()) {
-      const c = toCase(
-        toApiBeneficiary(seed),
-        { status: seed.status === 'completed' ? 'COMPLETED' : 'PENDING_INITIAL' },
-        toApiAssessments(seed),
-      );
-      expect(c.id).toBe(seed.id.replace(/\D/g, ''));
-      expect(c.summary.tbSymptoms).toEqual(seed.summary.tbSymptoms);
-      expect(c.diagnostics.cxr.result).toBe(seed.diagnostics.cxr.result);
-      expect(c.diagnostics.naat.result).toBe(seed.diagnostics.naat.result);
-      expect(c.assessments.length).toBe(seed.assessments.length);
-      const [a, b] = [c.summary, seed.summary];
-      expect([
-        a.weightKg,
-        a.heightCm,
-        a.bmi,
-        a.temperatureF,
-        a.pulse,
-        a.systolic,
-        a.diastolic,
-        a.randomBloodSugar,
-      ]).toEqual([
-        b.weightKg,
-        b.heightCm,
-        b.bmi,
-        b.temperatureF,
-        b.pulse,
-        b.systolic,
-        b.diastolic,
-        b.randomBloodSugar,
-      ]);
-      expect(a.clinicalSigns).toEqual(b.clinicalSigns);
-      expect(a.chiefComplaints.map((x) => x.complaint)).toEqual(
-        b.chiefComplaints.map((x) => x.complaint),
-      );
-      expect(a.chiefComplaints.map((x) => x.medication)).toEqual(
-        b.chiefComplaints.map((x) => x.medication),
-      );
-      expect(c.status).toBe(seed.status);
-    }
-  });
-});
-
 describe('editing rules (draftEditable) and saved assessments', () => {
   const draft = {
     assessmentID: 12,
@@ -607,6 +549,7 @@ describe('editing rules (draftEditable) and saved assessments', () => {
     expect(c.assessments[0]).toEqual(
       jasmine.objectContaining({
         id: '9',
+        visitNo: 1,
         specialistName: 'chetan03',
         specialistType: 'Medical Officer (MO)',
         outcome: 'normal',
@@ -614,5 +557,33 @@ describe('editing rules (draftEditable) and saved assessments', () => {
       }),
     );
     expect(c.assessmentCount).toBe(1);
+  });
+
+  it('reads the real flat-list response: latest draft prefills, submitted visits fill the dropdown (oldest first)', () => {
+    const v2 = {
+      ...draft,
+      assessmentID: 8,
+      draft: false,
+      visitNo: 2,
+      outcome: 'NORMAL',
+      submittedAt: '2026-11-20T10:00:00',
+    };
+    const v1 = {
+      ...draft,
+      assessmentID: 5,
+      draft: false,
+      visitNo: 1,
+      outcome: 'NORMAL',
+      submittedAt: '2026-11-10T10:00:00',
+    };
+    const c = toCase(
+      REAL,
+      { status: 'PENDING_RE_REVIEW', inReview: { byDoctor: 'x', mine: true, lockedUntil: null } },
+      [draft, v2, v1],
+    );
+    expect(c.assessments.map((a) => a.visitNo)).toEqual([1, 2]);
+    expect(c.draft?.notes).toBe('Cough for 3 weeks');
+    expect(c.hasDraft).toBeTrue();
+    expect(c.draftEditable).toBeTrue();
   });
 });

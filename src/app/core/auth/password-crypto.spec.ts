@@ -1,13 +1,14 @@
-import { decryptPassword, encryptPassword } from './password-crypto';
+import { encryptPassword } from './password-crypto';
+import { decryptPassword } from './password-crypto.testing';
 
 describe('password-crypto', () => {
   it('has the layout the AMRIT backend expects: 64 hex salt + 32 hex iv + base64 ciphertext', () => {
-    const out = encryptPassword('Doctor@123');
+    const out = encryptPassword('Sample#Pass1');
     expect(out).toMatch(/^[0-9a-f]{64}[0-9a-f]{32}[A-Za-z0-9+/=]+$/);
   });
 
   it('round-trips', () => {
-    expect(decryptPassword(encryptPassword('Doctor@123'))).toBe('Doctor@123');
+    expect(decryptPassword(encryptPassword('Sample#Pass1'))).toBe('Sample#Pass1');
   });
 
   it('never sends the same ciphertext twice (random salt + iv)', () => {
@@ -15,6 +16,6 @@ describe('password-crypto', () => {
   });
 
   it('does not contain the plain password', () => {
-    expect(encryptPassword('Doctor@123')).not.toContain('Doctor@123');
+    expect(encryptPassword('Sample#Pass1')).not.toContain('Sample#Pass1');
   });
 });

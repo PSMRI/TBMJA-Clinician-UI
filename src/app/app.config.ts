@@ -16,7 +16,6 @@ import { routes } from './app.routes';
 import { authInterceptor } from './core/interceptors/auth.interceptor';
 import { errorInterceptor } from './core/interceptors/error.interceptor';
 import { loadingInterceptor } from './core/interceptors/loading.interceptor';
-import { mockApiInterceptor } from './core/mock/mock-api.interceptor';
 import { GlobalErrorHandler } from './core/error/global-error-handler';
 import { ErrorStateService } from './core/error/error-state.service';
 
@@ -38,9 +37,7 @@ export const appConfig: ApplicationConfig = {
         });
       }),
     ),
-    // Order matters: auth header -> spinner -> error handling -> (mock backend, dev only) -> network.
-    provideHttpClient(
-      withInterceptors([authInterceptor, loadingInterceptor, errorInterceptor, mockApiInterceptor]),
-    ),
+    // Order matters: auth header -> spinner -> error handling -> network.
+    provideHttpClient(withInterceptors([authInterceptor, loadingInterceptor, errorInterceptor])),
   ],
 };

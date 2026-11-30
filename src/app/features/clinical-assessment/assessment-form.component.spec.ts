@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { Case, QUALITY_INADEQUATE_REMARK } from '../../core/models/case.model';
-import { seedCases } from '../../core/mock/mock-data';
+import { caseWithCxr, caseWithoutCxr } from '../../testing/case-fixtures';
 import { AssessmentFormComponent } from './assessment-form.component';
 
 describe('AssessmentFormComponent (PRD rules)', () => {
@@ -31,8 +31,8 @@ describe('AssessmentFormComponent (PRD rules)', () => {
     [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].find((b) =>
       b.textContent?.trim().startsWith(label),
     )!;
-  const withCxr = () => structuredClone(seedCases().find((c) => c.id === 'C-2001')!); // abnormal CXR, initial
-  const withoutCxr = () => structuredClone(seedCases().find((c) => c.id === 'C-2003')!); // pregnant, no CXR
+  const withCxr = caseWithCxr;
+  const withoutCxr = caseWithoutCxr;
 
   afterEach(() => TestBed.inject(HttpTestingController).match(() => true));
 
@@ -290,5 +290,86 @@ describe('AssessmentFormComponent (PRD rules)', () => {
       expect(f().controls.notes.value).toBe('Cough for 3 weeks');
       expect(f().disabled).toBeTrue();
     });
+  });
+
+  describe('viewing a submitted visit (prefill, no actions)', () => {
+    const visit = {
+      id: '9',
+      visitNo: 1,
+      specialistName: 'Dr. A',
+      specialistType: 'Chest Physician',
+      submittedAt: '2026-11-20T10:00:00',
+      assessmentDate: '2026-11-20',
+      cxrQualityAdequate: true as boolean | null,
+      interpretationOptions: [] as string[],
+      interpretationText: 'Right upper zone opacity',
+      notes: 'Cough for 3 weeks with night sweats',
+      outcome: 'abnormal-tb' as const,
+      advice: [] as ('naat' | 'repeat-cxr' | 'refer-specialist' | 'other')[],
+      otherInvestigationDetails: '',
+      remarks: 'Start evaluation',
+    };
+    const open = (over: Partial<typeof visit> = {}, showActions = false) => {
+      TestBed.configureTestingModule({
+        providers: [provideHttpClient(), provideHttpClientTesting()],
+      });
+      fixture = TestBed.createComponent(AssessmentFormComponent);
+      fixture.componentRef.setInput('case', withCxr());
+      fixture.componentRef.setInput('specialist', {
+        userId: 1,
+        userName: 'd',
+        fullName: 'Dr X',
+        specialistType: 'Chest Physician',
+        mappedLocation: 'L',
+      });
+      fixture.componentRef.setInput('prefill', { ...visit, ...over });
+      fixture.componentRef.setInput('editable', false);
+      fixture.componentRef.setInput('showActions', showActions);
+      fixture.detectChanges();
+      cmp = fixture.componentInstance;
+      return fixture.nativeElement as HTMLElement;
+    };
+
+    it("shows that visit's values, read-only", () => {
+      open();
+      expect(f().controls.interpretation.controls.text.value).toBe('Right upper zone opacity');
+      expect(f().controls.notes.value).toBe('Cough for 3 weeks with night sweats');
+      expect(f().controls.outcome.value).toBe('abnormal-tb');
+      expect(f().controls.remarks.value).toBe('Start evaluation');
+      expect(f().disabled).toBeTrue();
+    });
+
+    it('has no Save draft / Submit / Cancel buttons', () => {
+      const el = open();
+      const labels = [...el.querySelectorAll('button')].map((b) => b.textContent?.trim());
+      expect(labels).not.toContain('Save draft');
+      expect(labels).not.toContain('Submit');
+      expect(labels).not.toContain('Cancel');
+    });
+
+    it('shows the action buttons again when asked to (the current assessment)', () => {
+      const el = open({}, true);
+      expect([...el.querySelectorAll('button')].map((b) => b.textContent?.trim())).toContain(
+        'Save draft',
+      );
+    });
+
+    it('a visit where the CXR quality was not adequate shows only the remarks', () => {
+      open({
+        cxrQualityAdequate: false,
+        remarks: 'Image blurred',
+        notes: '',
+        interpretationText: '',
+        outcome: undefined as never,
+      });
+      expect(f().controls.remarks.value).toBe('Image blurred');
+      expect(fixture.nativeElement.textContent).toContain('Only Remarks can be entered');
+    });
+  });
+
+  it('makes no knowledge-base (kb/...) requests - those APIs do not exist', () => {
+    setup(withCxr());
+    TestBed.inject(HttpTestingController).expectNone((r) => r.url.includes('/kb/'));
+    expect(true).toBeTrue();
   });
 });

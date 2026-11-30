@@ -1,10 +1,13 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { CaseCounts, CaseListItem } from '../../core/models/case.model';
+import { CaseCounts } from '../../core/models/case.model';
 import { CasesService } from '../clinical-assessment/cases.service';
 import { SECTIONS, Section } from '../clinical-assessment/sections';
 
-/** PRD Home cards: "Clinical Assessment" (+ the CXR list) with count badge = No. of Pending + No. of Completed. */
+/** Shown on the CXR Assessment card until the backend has a count API for it. */
+const CXR_COUNTS_PLACEHOLDER = { total: 0, pending: 0, completed: 0 };
+
+/** PRD Home cards: "Clinical Assessment" (+ the CXR list) (the full list has a count badge = Pending + Completed from the counts API). */
 @Component({
   selector: 'app-home',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -52,17 +55,16 @@ import { SECTIONS, Section } from '../clinical-assessment/sections';
 })
 export class HomeComponent {
   private readonly cases = inject(CasesService);
-  private readonly rows = signal<CaseListItem[] | null>(null);
   private readonly counts = signal<CaseCounts | null>(null);
 
   /**
-   * One card per list section. The Clinical Assessment card shows the server's own totals
-   * (GET clinicalAssessment/counts); the CXR card has no server count yet, so it is derived
-   * from the line list.
+   * One card per list section. The Clinical Assessment card shows the server's totals
+   * (GET clinicalAssessment/counts). The CXR card shows ZERO for now: its count API is coming, and
+   * until then it makes no request. Replace `CXR_COUNTS_PLACEHOLDER` with the real call then.
    */
   protected readonly cards = computed(() =>
     (Object.keys(SECTIONS) as Section[]).map((key) => {
-      const n = key === 'all' ? this.counts() : this.fromList(key);
+      const n = key === 'all' ? this.counts() : CXR_COUNTS_PLACEHOLDER;
       return {
         key,
         path: SECTIONS[key].path,
@@ -75,18 +77,7 @@ export class HomeComponent {
   );
 
   constructor() {
-    // Independent requests: one failing must not blank the other card
-    // (the interceptor already toasted 5xx / network errors).
+    // The interceptor already shows an error popup if this fails.
     this.cases.counts().subscribe({ next: (c) => this.counts.set(c), error: () => undefined });
-    this.cases
-      .list({ silent: true })
-      .subscribe({ next: (l) => this.rows.set(l), error: () => undefined });
-  }
-
-  private fromList(key: Section): { total: number; pending: number; completed: number } | null {
-    const rows = this.rows()?.filter(SECTIONS[key].include);
-    if (!rows) return null;
-    const pending = rows.filter((c) => c.status === 'pending').length;
-    return { total: rows.length, pending, completed: rows.length - pending };
   }
 }

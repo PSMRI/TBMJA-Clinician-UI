@@ -10,6 +10,11 @@ export interface SectionDef {
   title: string;
   description: string;
   include: (c: { cxrAvailable: boolean }) => boolean;
+  /**
+   * Do the list page's tabs show the server's counts (GET clinicalAssessment/counts)? Only the full
+   * list can; the CXR list has no count API yet, so its tabs show no numbers.
+   */
+  hasCounts: boolean;
 }
 
 export const SECTIONS: Record<Section, SectionDef> = {
@@ -19,12 +24,14 @@ export const SECTIONS: Record<Section, SectionDef> = {
     description:
       'Beneficiaries referred for clinical assessment & diagnosis in your mapped location.',
     include: () => true,
+    hasCounts: true,
   },
   cxr: {
     path: '/cxr-assessment',
     title: 'CXR Assessment',
     description: 'Beneficiaries whose chest X-ray (CXR) image is available for review.',
     include: (c) => c.cxrAvailable,
+    hasCounts: false,
   },
 };
 

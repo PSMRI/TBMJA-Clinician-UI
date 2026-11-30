@@ -31,9 +31,6 @@ export const ADVICE_TO_API: Record<Advice, string> = {
 export const outcomeFromApi = (v: string | undefined): Outcome | null =>
   (Object.keys(OUTCOME_TO_API) as Outcome[]).find((k) => OUTCOME_TO_API[k] === v) ?? null;
 
-export const adviceFromApi = (v: string): Advice | undefined =>
-  (Object.keys(ADVICE_TO_API) as Advice[]).find((k) => ADVICE_TO_API[k] === v);
-
 /** Request body of both the draft and the submit call; which keys are present depends on the case below. */
 export interface AssessmentBody {
   /** yyyy-mm-dd */
@@ -150,6 +147,7 @@ export function assessmentToRecord(a: ApiAssessmentDraft): AssessmentRecord {
   return {
     ...assessmentToPayload(a),
     id: String(a.assessmentID),
+    visitNo: a.visitNo ?? undefined,
     specialistName: a.doctorName,
     specialistType:
       SPECIALISTS[a.specialistType] ??

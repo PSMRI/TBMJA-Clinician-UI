@@ -40,8 +40,6 @@ import { ZardSelectImports } from 'Common-UI/v2/ui/select';
 import { DraftStatus } from './draft-status';
 import { ConfirmationService } from '../../core/services/confirmation.service';
 import { AssistedTextareaComponent } from '../../shared/components/assisted-textarea.component';
-import { KnowledgeBaseService } from './knowledge-base.service';
-import { PreviousVisitsComponent } from './previous-visits.component';
 
 /**
  * PRD note: Section 2 is enabled only when a CXR is available, but cases listed because a CXR
@@ -72,7 +70,6 @@ const REMARKS_PATTERN = /^[A-Za-z0-9 .,\-/()\n]*$/;
   imports: [
     ReactiveFormsModule,
     AssistedTextareaComponent,
-    PreviousVisitsComponent,
     ZardButtonComponent,
     ZardCheckboxComponent,
     ZardFormImports,
@@ -92,6 +89,13 @@ export class AssessmentFormComponent implements OnInit {
    * is open). When false the whole form is read-only and Save draft / Submit are disabled.
    */
   readonly editable = input(true);
+  /**
+   * Values to show instead of the case's saved draft, e.g. a submitted visit that is viewed
+   * read-only. Read once when the form is created.
+   */
+  readonly prefill = input<AssessmentPayload | null>(null);
+  /** false for a submitted visit: no Save draft / Submit / Cancel, nothing to act on. */
+  readonly showActions = input(true);
 
   /** Final submit (validated). */
   readonly submitted = output<AssessmentPayload>();
@@ -104,15 +108,7 @@ export class AssessmentFormComponent implements OnInit {
 
   private readonly confirmation = inject(ConfirmationService);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly kb = inject(KnowledgeBaseService);
   private readonly fb = inject(FormBuilder).nonNullable;
-
-  protected readonly interpretationTerms = toSignal(this.kb.terms('cxr-interpretation'), {
-    initialValue: [] as string[],
-  });
-  protected readonly assessmentTerms = toSignal(this.kb.terms('assessment-terms'), {
-    initialValue: [] as string[],
-  });
 
   protected readonly outcomes = (Object.keys(OUTCOME_LABELS) as Outcome[]).map((value) => ({
     value,
@@ -189,7 +185,7 @@ export class AssessmentFormComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    const draft = this.case().draft;
+    const draft = this.prefill() ?? this.case().draft;
     if (draft) {
       this.form.patchValue({
         assessmentDate: draft.assessmentDate,
@@ -301,11 +297,11 @@ export class AssessmentFormComponent implements OnInit {
     this.toggleEnabled(f.advice, inconclusive);
     this.toggleEnabled(f.otherDetails, inconclusive && f.advice.value.includes('other'));
 
-    // Inadequate quality: remarks is auto-filled (PRD). Switching back removes only that auto text.
+    // Inadequate quality: an empty remarks is auto-filled (PRD). Switching back removes only that auto text.
     const remarks = f.remarks;
     if (hasCxr && f.cxrQualityAdequate.value === false) {
-      if (remarks.value !== QUALITY_INADEQUATE_REMARK)
-        remarks.setValue(QUALITY_INADEQUATE_REMARK, { emitEvent: false });
+      // Only fill an empty field: a saved draft / submitted visit keeps the remarks it was saved with.
+      if (!remarks.value.trim()) remarks.setValue(QUALITY_INADEQUATE_REMARK, { emitEvent: false });
     } else if (remarks.value === QUALITY_INADEQUATE_REMARK) {
       remarks.setValue('', { emitEvent: false });
     }

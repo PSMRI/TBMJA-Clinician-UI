@@ -333,23 +333,6 @@ export interface CaseLock {
   lockedUntil: string | null;
 }
 
-/**
- * ASSUMPTION - not in the real response yet. The viewer needs an image address, and the detail
- * page needs status / drafts / past assessments / saved annotations; until the backend provides
- * them (separate endpoints or extra fields) the in-browser mock fills this block and the real
- * API simply omits it, so the page falls back to safe defaults.
- */
-export interface ApiCaseExtras {
-  status?: CaseStatus;
-  pendingType?: PendingType;
-  hasNewEvidence?: boolean;
-  cxr?: { imageUrl?: string; aiReportUrl?: string };
-  /** Replaces the diagnostics derived from the tests (the mock's own wording). */
-  diagnostics?: Diagnostics;
-  annotations?: ImageAnnotation[];
-  summary?: Partial<ClinicalSummary>;
-}
-
 /** anthropometry[0]: body measurements. */
 export interface ApiAnthropometry {
   weightKg: number | null;
@@ -412,7 +395,6 @@ export interface ApiBeneficiaryDetail {
   deviceOrders: ApiDeviceOrder[];
   tbSuspected: ApiTbSuspected[];
   tbConfirmed: unknown[];
-  extras?: ApiCaseExtras;
 }
 
 export interface CaseListItem {
@@ -530,6 +512,8 @@ export interface AssessmentPayload {
 
 export interface AssessmentRecord extends AssessmentPayload {
   id: string;
+  /** 1-based visit number the backend assigned on submit. */
+  visitNo?: number;
   specialistName: string;
   specialistType: string;
   submittedAt: string;
@@ -573,24 +557,6 @@ export interface Case extends Omit<
   draft?: AssessmentPayload;
   /** Marks + comments the specialist saved on the CXR image. */
   annotations?: ImageAnnotation[];
-}
-
-export interface RoutingResult {
-  status: CaseStatus;
-  pendingType?: PendingType;
-  movedToConfirmedTb: boolean;
-  /** Referral cards the beneficiary is re-listed in. */
-  relistedIn: ('naat' | 'digital-cxr')[];
-}
-
-export interface SubmitRequest {
-  payload: AssessmentPayload;
-  draft: boolean;
-}
-
-export interface SubmitResult {
-  case: Case;
-  routing: RoutingResult | null;
 }
 
 export const NO_PHONE = '9999999999';

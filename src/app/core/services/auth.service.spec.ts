@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { environment } from '../../../environments/environment';
-import { decryptPassword } from '../auth/password-crypto';
+import { decryptPassword } from '../auth/password-crypto.testing';
 import { LoginData } from '../models/user.model';
 import { ALREADY_LOGGED_IN_MESSAGE, AuthService } from './auth.service';
 
@@ -46,12 +46,12 @@ describe('AuthService (Common-API login flow)', () => {
   });
 
   it('posts the ENCRYPTED password to user/userAuthenticate, never the plain one', () => {
-    auth.login('doctor', 'Doctor@123').subscribe();
+    auth.login('doctor', 'Sample#Pass1').subscribe();
     const req = http.expectOne(url('user/userAuthenticate'));
     expect(req.request.body.userName).toBe('doctor');
     expect(req.request.body.doLogout).toBeFalse();
-    expect(req.request.body.password).not.toContain('Doctor@123');
-    expect(decryptPassword(req.request.body.password)).toBe('Doctor@123');
+    expect(req.request.body.password).not.toContain('Sample#Pass1');
+    expect(decryptPassword(req.request.body.password)).toBe('Sample#Pass1');
     req.flush({ statusCode: 200, data: loginData() });
   });
 

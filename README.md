@@ -16,7 +16,7 @@ Built on the same foundations as `MMU-UI` (Angular 20, standalone components, Ta
 
 ## API error popups
 
-Every failed call to our APIs shows the **server's own message** in a popup (`core/interceptors/error.interceptor.ts`): an HTTP error (`{message}` / `{errorMessage}` in the body, e.g. 404 "Case not found."), or an HTTP 200 whose body says `success: false` / a failing `statusCode`. Without a server message it falls back to a plain-language text (network down, no permission, server error). Popups queue one at a time and identical messages aren't repeated (`ErrorDialogService`). The error is still re-thrown, so pages keep their own retry UI. Not shown: session expiry (has its own dialog), the login screen (shows its own message), and calls that send the `X-Skip-Error-Dialog` header (`SKIP_ERROR_DIALOG`) - background / best-effort ones such as knowledge-base suggestions, the keep-alive ping and the route guard's session check.
+Every failed call to our APIs shows the **server's own message** in a popup (`core/interceptors/error.interceptor.ts`): an HTTP error (`{message}` / `{errorMessage}` in the body, e.g. 404 "Case not found."), or an HTTP 200 whose body says `success: false` / a failing `statusCode`. Without a server message it falls back to a plain-language text (network down, no permission, server error). Popups queue one at a time and identical messages aren't repeated (`ErrorDialogService`). The error is still re-thrown, so pages keep their own retry UI. Not shown: session expiry (has its own dialog), the login screen (shows its own message), and calls that send the `X-Skip-Error-Dialog` header (`SKIP_ERROR_DIALOG`) - background / best-effort ones such as the keep-alive ping, the route guard's session check and the assessments lookup.
 
 ## Clinical Assessment API (list + counts)
 
@@ -24,15 +24,17 @@ The listing page is server-driven. Tab numbers (Pending / Completed / Initial / 
 
 **Who may edit (`draftEditable`):** only the doctor who holds the review lock on a pending case (backend rule; the server also answers 409 to anyone else). The detail page also calls `GET clinicalAssessment/case/{caseID}/assessments` (silent on failure) for the saved draft, past submitted assessments and `draftEditable`; the response shape was not documented, so it is read tolerantly (`draft`, `draftEditable`, optional `assessments[]`; field names from the backend's draft sample, advice as four booleans). When that call has no `draftEditable`, "I hold the lock" comes from the list card's `inReview.mine` (handed over on click). Not editable = the whole form is read-only and **Save draft / Submit are disabled**, with a banner above it: *no one in review* -> **Review** button (`POST .../review` -> `draftEditable: true`); *another doctor* -> "In review by Dr X until ..." (the draft is shown read-only); *completed* -> read-only. A 409 on a draft save flips the page back to read-only. Opened from a pasted URL (no list context) the page assumes "not mine" unless `/assessments` says `draftEditable: true`.
 
-**Assessment form (draft + submit):** a draft is saved **only** when the doctor presses *Save draft* (never on field changes): the button sends what is filled in so far to `POST clinicalAssessment/case/{caseID}/assessment/draft` (no validation). Under the fields the form says "Saving draft… / Draft saved / Draft not saved: <reason>" (the call is silent on failure, no popup) and **"Unsaved changes"** after any edit since the last save; leaving with unsaved changes asks for confirmation. *Submit* (validated, with a confirm) calls `.../assessment/submit`, then shows the server's message plus any retest it requested and moves to **Completed** or **Pending > Re-review** by the returned `status`. Body shapes (`assessment-api.mapper.ts`): CXR quality *No* -> only `assessmentDate`, `cxrQualityAdequate: false`, `remarks`; outcome *inconclusive* -> interpretation, notes, outcome, `advice[]`, `otherInvestigationDetails`, **no remarks**; other outcomes -> interpretation, notes, outcome, `remarks`. Outcomes map to `NORMAL | SUGGESTIVE_OF_TB | NOT_SUGGESTIVE_OF_TB | INCONCLUSIVE`; advice to `NAAT | OTHER_INVESTIGATIONS` (confirmed by the samples) and `REPEAT_CXR | REFER_HIGHER_CENTRE` (**inferred** from the saved assessment's `adviceRepeatCxr` / `adviceReferHigherCentre` flags). The interpretation chips and free text are joined into the single `cxrInterpretation` string. The saved draft is read back from `/assessments`; the interpretation chips cannot be recovered from the single `cxrInterpretation` string, so it shows as free text.
+**Visits in the assessment form:** a *Visit* dropdown above the form lists every submitted visit (from `GET .../assessments`, `visitNo` / date / outcome) plus, while the case is open, the current assessment (`Visit N+1 · new assessment | draft in progress`). The current one is the editable form (subject to the review-lock rules); picking a submitted visit shows that visit's values **read-only** (no Save draft / Submit / Cancel, "Submitted by Dr X on <date>"). The current form stays mounted while another visit is viewed, so unsaved edits are not lost. A completed case lists only its visits and opens on the latest. With no submitted visits there is no dropdown. The old text list of previous visits was removed.
+
+**Assessment form (draft + submit):** a draft is saved **only** when the doctor presses *Save draft* (never on field changes): the button sends what is filled in so far to `POST clinicalAssessment/case/{caseID}/assessment/draft` (no validation). Under the fields the form says "Saving draft… / Draft saved / Draft not saved: <reason>" (the call is silent on failure, no popup) and **"Unsaved changes"** after any edit since the last save; leaving with unsaved changes asks for confirmation. *Submit* (validated, with a confirm) calls `.../assessment/submit`, then shows the server's message plus any retest it requested and moves to **Completed** or **Pending > Re-review** by the returned `status`. Body shapes (`assessment-api.mapper.ts`): CXR quality *No* -> only `assessmentDate`, `cxrQualityAdequate: false`, `remarks`; outcome *inconclusive* -> interpretation, notes, outcome, `advice[]`, `otherInvestigationDetails`, **no remarks**; other outcomes -> interpretation, notes, outcome, `remarks`. Outcomes map to `NORMAL | SUGGESTIVE_OF_TB | NOT_SUGGESTIVE_OF_TB | INCONCLUSIVE`; advice to `NAAT | OTHER_INVESTIGATIONS` (confirmed by the samples) and `REPEAT_CXR | REFER_HIGHER_CENTRE` (**inferred** from the saved assessment's `adviceRepeatCxr` / `adviceReferHigherCentre` flags). The interpretation is free text, sent as the single `cxrInterpretation` string. The saved draft is read back from `/assessments`.
 
 **Mark in review:** each pending card without a reviewer has a *Mark in review* button (outside the card link) that calls `POST clinicalAssessment/case/{caseID}/review` (method and empty body are an assumption - only the path was given), then reloads the page and the tab numbers. Cards already in review show "In review by you / <doctor> · until <time>" (from `inReview` in the list response) and no button. Failures (e.g. already in review) show the server's message in the error popup.
 
 **Beneficiary detail:** one call, `GET clinicalAssessment/case/{caseID}/beneficiary` (the card's `caseID`). That response does not carry the case status or date listed, so the list card hands them over when the doctor clicks (router state, `history.state`, which survives a refresh). Opened from a pasted URL or a new tab there is no list context: the page then assumes Pending / Initial and shows no date listed. The first element of each list is the current record. Clinical Summary mapping (`beneficiary-detail.mapper.ts`): weight / height / BMI = `anthropometry[0]`; temperature = `vitals[0].temperature` (the Normal / Fever label is derived in the UI, thresholds are an assumption); pulse, BP, random sugar = `generalExaminations[0]`, falling back to `vitals[0]`; chief complaint / medication = every `opdVisits[]` (complaints, drugs and prescription remarks are separate lists, so they become separate rows) plus `opdNotes[]` (one row each); TB symptoms = `screenings[0]` flags that are true; clinical signs = the examination signs that say "Present"; risk factors = `screenings[0].keyPopulationRiskFactors` (JSON list), else the examination's comma-separated text; HIV status = screening, else examination. Empty sections read "Nothing Relevant Reported". Diagnostics come from `appTests` / `deviceOrders` (a completed device NAAT result beats a stale PENDING app record).
 
-Not in the responses yet, so they fall back to empty: field notes, the CXR **image address** (the DICOM viewer stays hidden until it is provided), past assessments, drafts and saved annotations. `ApiCaseExtras` is the placeholder block the in-browser mock uses for these; the real API simply omits it.
+Not in the responses yet, so they fall back to empty: field notes, the CXR **image address** (the DICOM viewer stays hidden until it is provided), past assessments, drafts and saved annotations.
 
-Known gaps: the camp (`vanID`) filter is supported by the API but has no UI yet (no camp-list endpoint known); the **CXR Assessment** section filters each server page client-side (the API has no CXR filter), so its tab numbers are hidden and page sizes vary; the beneficiary detail page and the dashboard still use placeholder endpoints (`cases/:id`, `cases/list`).
+Known gaps: the camp (`vanID`) filter is supported by the API but has no UI yet (no camp-list endpoint known); the **CXR Assessment** section filters each server page client-side (the API has no CXR filter), so its tab numbers are hidden and page sizes vary; only the dashboard still uses a placeholder endpoint (`cases/list`).
 
 ## Authentication (same flow and APIs as MMU-UI)
 
@@ -50,11 +52,11 @@ Every request to our APIs carries `Authorization` (the `key` from login), `Serve
 
 Session storage layout matches MMU-UI: plain `sessionStorage` `key` + `isAuthenticated`; encrypted (Common-UI `SessionStorageService`) `loginDataResponse`, `userID`, `userName`, `username`, `fullName`, `providerServiceMapID`. The header's role and location are read from the first privilege in the login response (`roles[0].roleName`, then district/state), falling back to "Clinical Specialist" / empty.
 
-Not ported from MMU-UI (not needed yet): first-login security questions (`Status: "new"`), forgot-password, captcha, central-auth capture. The in-browser mock answers the same endpoints (including decrypting the password), so nothing changes when `useMockApi` is turned off.
+Not ported from MMU-UI (not needed yet): first-login security questions (`Status: "new"`), forgot-password, captcha, central-auth capture.
 
 ## X-ray annotations
 
-On a pending case the doctor can mark regions of the X-ray (**Box**, **Oval**, **Arrow**), write a comment for each, and press **Save annotations**. Each mark gets a numbered marker; the **Annotations** panel lists them (click to edit or delete). Saved marks are redrawn the next time the case is opened, and are read-only once the assessment is submitted. Leaving the page with unsaved annotations asks for confirmation. Saving is independent of the assessment form: `POST cases/:id/annotations` (placeholder path; the mock backend stores them with the case). Marks are stored verbatim as the viewer library's annotation objects (`ImageAnnotation.shape`) plus the comment, author and time. Length / angle tools exist but are off (`environment.viewer.measurements`) because pixel spacing isn't calibrated.
+On a pending case the doctor can mark regions of the X-ray (**Box**, **Oval**, **Arrow**), write a comment for each, and press **Save annotations**. Each mark gets a numbered marker; the **Annotations** panel lists them (click to edit or delete). Saved marks are redrawn the next time the case is opened, and are read-only once the assessment is submitted. Leaving the page with unsaved annotations asks for confirmation. Saving is independent of the assessment form: `POST cases/:id/annotations` (**placeholder path - no such backend API yet**, so saving fails until one exists). Marks are stored verbatim as the viewer library's annotation objects (`ImageAnnotation.shape`) plus the comment, author and time. Length / angle tools exist but are off (`environment.viewer.measurements`) because pixel spacing isn't calibrated.
 
 ## Common-UI (shared platform UI)
 
@@ -65,40 +67,39 @@ On a pending case the doctor can mark regions of the X-ray (**Box**, **Oval**, *
 ```bash
 nvm use            # Node 22
 npm install        # postinstall patches Cornerstone codecs for esbuild (see below)
-npm start          # http://localhost:4200  - uses the in-browser mock API
+npm start          # http://localhost:4200  - talks to the backend set in src/environments/environment.development.ts
 npm test           # Karma + Jasmine
 npm run lint
 npm run build      # production
 ```
 
-**Demo login:** `doctor` / `Doctor@123` (mock API, development only). `busy` / `Doctor@123` simulates an account that is already signed in on another device (see Authentication). The mock serves 18 sample beneficiaries across every listing rule and queue.
+**Signing in:** with a real AMRIT user. There is no mock backend and no demo account: every call goes to the APIs configured in `src/environments/` (see *Authentication* and the API sections above).
 
 ## What's in it (aligned to the TBMJA PRD - Clinical Specialist)
 
 Flow: **Home > Clinical Assessment card > Line listing (Pending / Completed) > Beneficiary card > Clinical Summary > Start Assessment.**
 
-- **Home** - two cards (badge = Pending + Completed): **Clinical Assessment** (all referred beneficiaries) and **CXR Assessment** (only those whose CXR image is available, `/cxr-assessment`), plus the Dashboard tab. Both open the same list / detail / assessment screens; sections are defined in `features/clinical-assessment/sections.ts` (add a section there + a route entry to add another card).
+- **Home** - two cards: **Clinical Assessment** (all referred beneficiaries; badge = total, with "N pending · N completed" from the counts API) and **CXR Assessment** (only those whose CXR image is available, `/cxr-assessment`; its badge shows **0** and "0 pending · 0 completed" for now - the count API is coming, and until then the card makes no request: swap `CXR_COUNTS_PLACEHOLDER` in `home.component.ts` for the real call), plus the Dashboard tab. Both open the same list / detail / assessment screens; sections are defined in `features/clinical-assessment/sections.ts` (add a section there + a route entry to add another card).
 - **Line listing** - tabs *Pending* (sub-tabs *Initial* / *Re-review*) and *Completed*; sort by Date listed (oldest / newest) or Name A-Z. Default order: Pending oldest first, Completed newest first. Tab, sub-tab and sort live in the URL.
 - **Beneficiary card** - name, age/gender, AMRIT ID, Nikshay ID (if any), HoF/Father/Husband, phone (hidden when `9999999999`), village + area type, and result chips for TB Symptoms / CXR / NAAT.
 - **Beneficiary screen** - three collapsible sections:
   1. *Clinical Summary* (vitals, chief complaint/medication table, TB symptoms answered "Yes" only, clinical signs "Present" only, risk factors, HIV, field notes; "Nothing Relevant Reported" fallbacks).
   2. *Diagnostics and CXR image viewer* (CXR result/date or reason not conducted, DICOM viewer, CXR AI report PDF, NAAT, Cy-TB and liquid culture only when available). All read-only.
-  3. *Clinical Assessment Form* (header, CXR quality, interpretation options + free text, notes, outcome, advice, remarks, previous visits). Entry button: *Start Assessment* / *Continue Draft* / *Review New Evidence*.
-- **Routing after Submit** (`assessment-routing.util.ts`, unit-tested, shared by UI + mock API): Normal / Not suggestive of TB -> Completed; Suggestive of TB -> Completed + Confirmed TB Cases; Inconclusive + NAAT / Repeat CXR -> Pending > Re-review and re-listed in the NAAT / Digital CXR card; Other investigations -> Pending > Re-review; Referral only -> Completed; CXR quality "No" -> Pending > Re-review with the auto remark.
+  3. *Clinical Assessment Form* (visit dropdown, header, CXR quality, free-text interpretation, notes, outcome, advice, remarks). Entry button: *Start Assessment* / *Continue Draft* / *Review New Evidence*.
+- **After Submit** the backend decides where the case goes and returns its `status` (`COMPLETED` -> Completed tab; `PENDING_RE_REVIEW` -> Pending > Re-review) plus any retest it raised, which the page shows in the confirmation.
 - **Dashboard** - indicators 1-4 and 6-8 with Time Period and Village filters and Sex / Age / Pregnant breakdowns.
-- Knowledge-base auto-complete on assessment text fields (mock CDSS list for now). The PRD asks for speech-to-text on text fields; the in-app mic button was removed - use the OS/keyboard dictation, or re-add via `assisted-textarea.component.ts`.
+- **Removed:** the CDSS knowledge-base calls (`kb/cxr-interpretation`, `kb/assessment-terms`) - those APIs do not exist, so the interpretation is free text only (no option chips, no auto-complete suggestions). The PRD asks for speech-to-text on text fields; the in-app mic button was removed - use the OS/keyboard dictation, or re-add via `assisted-textarea.component.ts`.
 
 ## Architecture (mirrors MMU-UI, modernised)
 
 ```
 src/app
 ├─ core/
-│  ├─ interceptors/   auth (token header) -> loading (spinner) -> error (401/5002/5xx) -> mock-api (dev only)
+│  ├─ interceptors/   auth (token header) -> loading (spinner) -> error (401/5002, error popups)
 │  ├─ guards/         authGuard (server-validated), loginRedirectGuard, unsavedChangesGuard
 │  ├─ services/       AuthService, SessionStorageService, SessionTimeoutService,
 │  │                  ConfirmationService, SpinnerService
 │  ├─ error/          GlobalErrorHandler + ErrorStateService (toast / fatal)
-│  ├─ mock/           in-browser fake backend  <- delete when real API exists
 │  └─ models/
 ├─ shared/components/ ErrorBoundary, Spinner, ConfirmDialog
 └─ features/
@@ -106,7 +107,7 @@ src/app
    ├─ layout/              authenticated shell (Home / Dashboard tabs)
    ├─ home/                Clinical Assessment card
    ├─ clinical-assessment/ line list, beneficiary card, detail page, summary, diagnostics,
-   │                       assessment form, routing rules, CasesService, KnowledgeBaseService
+   │                       assessment form, CasesService + API mappers
    ├─ dashboard/           indicators + pure aggregation (dashboard.util.ts)
    └─ viewer/dicom-viewer/ Cornerstone engine, tool registry, viewer component
 ```
@@ -123,12 +124,12 @@ src/app
 
 Session expiry (401 or 5002) is funnelled through `SessionTimeoutService.expire()`, which is guarded so a burst of failing calls shows a single dialog.
 
-## Connecting the real backend
+## Backend configuration
 
-1. `src/environments/*.ts` - set `apiBaseUrl`, `useMockApi: false`.
-2. Remove `mockApiInterceptor` from `app.config.ts` and delete `core/mock/`.
-3. Adjust endpoint paths in `AuthService` / `PatientsService` (all HTTP is in those two files).
-4. `Patient.dicomUrl` must be reachable by the browser (WADO-URI, or put a proxy in front of PACS). Image requests already carry the `Authorization` header (`CornerstoneEngine.initDicomLoader`).
+- `src/environments/environment*.ts` set the two services (`authApiUrl` = AMRIT Common-API, `apiBaseUrl` = Clinical Assessment API), `extendSessionUrl`, `encKey`, `skipNgrokWarning` (dev tunnels only) and the viewer flags. There is **no mock backend**: nothing is served in the browser and no sample data ships with the app.
+- All Clinical Assessment HTTP is in `features/clinical-assessment/cases.service.ts`; request / response shapes are mapped in `*.mapper.ts` next to it. Auth is in `core/services/auth.service.ts`.
+- Still on **placeholder endpoints with no backend yet** (these screens fail until real APIs exist): the Dashboard (`cases/list`, called only when the Dashboard page is opened) and saving X-ray annotations (`cases/:id/annotations`).
+- The DICOM viewer needs the **CXR image address** from the backend (not in any response yet); until then it stays hidden. Image requests already carry the `Authorization` header (`CornerstoneEngine.initDicomLoader`), and the address must be reachable by the browser (WADO-URI, or a proxy in front of PACS).
 
 ## DICOM viewer & annotations (future-proofing)
 
@@ -139,21 +140,10 @@ All Cornerstone code is in `features/viewer/dicom-viewer/`:
 - `dicom-viewer.component` - toolbar is generated from the registry.
 
 **To turn annotations on:** set `viewer.annotations: true` in the environment. To add another tool, append one line to `VIEWER_TOOLS`.
-**To persist annotations later:** add `getAnnotations()/setAnnotations()` to `ViewerHandle` (Cornerstone: `annotation.state.getAllAnnotations()` / `addAnnotation()`) and save them with the recommendation via `PatientsService`.
+**To persist annotations later:** add `getAnnotations()/setAnnotations()` to `ViewerHandle` (Cornerstone: `annotation.state.getAllAnnotations()` / `addAnnotation()`) and save them with the recommendation via `CasesService`.
 Also supported by the library when needed: multiple series/stack scrolling, MPR, segmentation, and compressed transfer syntaxes (JPEG, JPEG-LS, JPEG2000, HTJ2K - decoders are already bundled).
 
-Sample studies in `public/dicom/` (the mock patients cycle through them):
-
-| File | What it is | Why it's useful |
-| --- | --- | --- |
-| `real-chest-cr.dcm` | Real chest CR, 440x440, 10-bit, MONOCHROME1 | Inverted photometric interpretation (re-saved with a Part 10 header; pixel data untouched) |
-| `real-hand-dx.dcm` | Real GE digital X-ray of hands, 14-bit | Larger image, embedded VOI windows |
-| `real-dx-jpeg2000.dcm` | Real DX, 16-bit, JPEG2000 lossless | Exercises the compressed-image decoder; its embedded window is wrong, which the viewer corrects (below) |
-| `sample-chest-xray.dcm` | Synthetic chest, uncompressed | Fast, always-available baseline |
-
-The `real-*` files come from the open GDCM test-data repo (https://github.com/malaterre/gdcmdata). They are test fixtures, not clinical data - replace with your own before demos.
-
-Viewer behaviours these files drove: images are pre-loaded so a bad file shows the in-viewer *Retry* message (not a blank page); and if a file's embedded window doesn't overlap its pixel values, an automatic 1st-99th percentile window is used (also on *Reset*). Files must be DICOM Part 10 (with the `DICM` header).
+Viewer behaviours: images are pre-loaded so a bad file shows the in-viewer *Retry* message (not a blank page); and if a file's embedded window doesn't overlap its pixel values, an automatic 1st-99th percentile window is used (also on *Reset*). Files must be DICOM Part 10 (with the `DICM` header).
 
 ### Build quirks (already handled, don't remove)
 
@@ -168,7 +158,7 @@ Implemented as written unless listed here - please confirm with product / clinic
 
 1. **CXR-less beneficiaries.** PRD enables Section 2 only if a CXR exists, but children 3-14 and "could not undergo CXR" cases must still be assessed. Only the CXR-specific fields (quality, interpretation) are disabled for them; notes, outcome and advice stay enabled. One constant switches to the literal behaviour: `REQUIRE_CXR_FOR_ASSESSMENT` in `assessment-form.component.ts`.
 2. **"CXR image reviewed = Yes"** is referenced but never defined. Treated as *quality adequate = Yes* (and CXR available). Dashboard indicator 7 counts a CXR as reviewed once the case has a submitted assessment.
-3. **Clinical interpretation dropdown options** are blank in the PRD. A placeholder list in the mock knowledge base is used until the CDSS knowledge base is supplied. Free-text interpretations (not the 1000-char notes) are added to the knowledge base on submit.
+3. **Clinical interpretation dropdown options** are blank in the PRD and there is no knowledge-base API, so the interpretation is free text for now.
 4. **Advice rules overlap.** "Referred to a specialist" -> Completed; if NAAT / Repeat CXR / Other is also ticked the case stays Pending > Re-review.
 5. **Save draft** is not a button in the PRD but is implied ("Continue Draft", "without saving changes since the last draft").
 6. **Temperature labels** (Hypothermia < 95, Normal <= 99.5, Fever > 99.5 deg F) and the **remarks "alphanumeric"** rule (letters, digits, spaces and . , - / ( ) allowed) are assumptions.

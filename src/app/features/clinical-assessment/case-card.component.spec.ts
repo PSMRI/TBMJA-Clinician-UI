@@ -112,7 +112,7 @@ describe('CaseCardComponent "Mark in review"', () => {
     ).toBeTrue();
   });
 
-  it('shows how long the claim lasts', () => {
+  it('shows until when the claim lasts, with the date', () => {
     const { el } = renderWith({
       inReview: {
         inReview: true,
@@ -121,6 +121,24 @@ describe('CaseCardComponent "Mark in review"', () => {
         lockedUntil: '2026-11-27T18:30:00',
       },
     });
-    expect(el.textContent).toContain('until');
+    expect(el.textContent).toContain('until 27 Nov, 6:30 PM');
+  });
+
+  it('masks the name, the guardian name and the phone', () => {
+    const { el } = renderWith({
+      beneficiary: {
+        ...apiCase(false).beneficiary,
+        fullName: 'SUNITA GUNN',
+        relativeName: 'TESTONE ONE',
+        relation: 'Husband',
+        phone: '8707070070',
+      },
+    });
+    const text = el.textContent!;
+    expect(text).toContain('S***** G***');
+    expect(text).toContain('******0070');
+    expect(text).not.toContain('SUNITA');
+    expect(text).not.toContain('TESTONE');
+    expect(text).not.toContain('8707070070');
   });
 });

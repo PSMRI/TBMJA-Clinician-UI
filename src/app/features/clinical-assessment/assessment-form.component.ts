@@ -30,14 +30,12 @@ import {
   QUALITY_INADEQUATE_REMARK,
 } from '../../core/models/case.model';
 import { ClinicalSpecialist } from '../../core/models/user.model';
-import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
 import { ZardCheckboxComponent } from 'Common-UI/v2/ui/checkbox';
 import { ZardFormImports } from 'Common-UI/v2/ui/form';
 import { ZardInputDirective } from 'Common-UI/v2/ui/input';
 import { ZardRadioComponent } from 'Common-UI/v2/ui/radio';
 import { ZardRadioGroupComponent } from 'Common-UI/v2/ui/radio-group';
 import { ZardSelectImports } from 'Common-UI/v2/ui/select';
-import { DraftStatus } from './draft-status';
 import { ConfirmationService } from '../../core/services/confirmation.service';
 import { AssistedTextareaComponent } from '../../shared/components/assisted-textarea.component';
 
@@ -70,7 +68,6 @@ const REMARKS_PATTERN = /^[A-Za-z0-9 .,\-/()\n]*$/;
   imports: [
     ReactiveFormsModule,
     AssistedTextareaComponent,
-    ZardButtonComponent,
     ZardCheckboxComponent,
     ZardFormImports,
     ZardInputDirective,
@@ -94,15 +91,11 @@ export class AssessmentFormComponent implements OnInit {
    * read-only. Read once when the form is created.
    */
   readonly prefill = input<AssessmentPayload | null>(null);
-  /** false for a submitted visit: no Save draft / Submit / Cancel, nothing to act on. */
-  readonly showActions = input(true);
 
   /** Final submit (validated). */
   readonly submitted = output<AssessmentPayload>();
   /** The doctor pressed Save draft: store what is filled in so far (not validated, no routing). */
   readonly saveDraft = output<AssessmentPayload>();
-  /** State of the background draft save, shown next to the buttons. */
-  readonly draftStatus = input<DraftStatus>({ state: 'idle' });
   /** User confirmed Cancel -> page returns to the summary. */
   readonly closed = output<void>();
 
@@ -136,11 +129,6 @@ export class AssessmentFormComponent implements OnInit {
     remarks: ['', [Validators.maxLength(200), Validators.pattern(REMARKS_PATTERN)]],
   });
 
-  protected readonly draftError = computed(() => {
-    const d = this.draftStatus();
-    return d.state === 'error' ? d.message : '';
-  });
-
   protected readonly today = localIso();
   /** Assessment cannot pre-date the latest of TB screening, CXR and NAAT dates (PRD). */
   protected readonly minDate = computed(() => {
@@ -148,6 +136,7 @@ export class AssessmentFormComponent implements OnInit {
     return (
       [c.summary.tbScreeningDate, c.diagnostics.cxr.date, c.diagnostics.naat.date]
         .filter((d): d is string => !!d)
+        .map((d) => d.slice(0, 10)) // the day only: the time of day is not compared
         .sort()
         .pop() ?? ''
     );
@@ -167,7 +156,7 @@ export class AssessmentFormComponent implements OnInit {
 
   private initial = '';
   /** Edited since the last successful save. */
-  protected readonly unsaved = signal(false);
+  readonly unsaved = signal(false);
 
   constructor() {
     // Read-only (no review lock / not mine / completed): the whole form is disabled.
@@ -251,20 +240,23 @@ export class AssessmentFormComponent implements OnInit {
     return 'Invalid value.';
   }
 
-  /** The Save draft button: save what is there right now (no validation). */
-  protected onSaveDraft(): void {
+  /** The page's Save draft button: save what is there right now (no validation). */
+  onSaveDraft(): void {
     if (!this.editable()) return;
     this.saveDraft.emit(this.payload());
   }
 
-  protected submit(): void {
-    if (!this.editable()) return;
+  /** Enter in a field and the page's Submit button. Returns false (and shows the errors) when the form is invalid. */
+  submit(): boolean {
+    if (!this.editable()) return false;
     this.form.markAllAsTouched();
-    if (this.form.invalid) return;
+    if (this.form.invalid) return false;
     this.submitted.emit(this.payload());
+    return true;
   }
 
-  protected cancel(): void {
+  /** The page's Cancel button. */
+  cancel(): void {
     this.confirmation
       .confirm('Cancel assessment', 'Are you sure?', {
         okText: 'Yes',

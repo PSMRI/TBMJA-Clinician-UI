@@ -21,6 +21,7 @@ import { ErrorStateService } from '../../../core/error/error-state.service';
 import { ImageAnnotation, MAX_ANNOTATION_COMMENT_LENGTH } from '../../../core/models/case.model';
 import {
   CornerstoneEngine,
+  ImageBlockedError,
   ViewerAnnotationEvent,
   ViewerHandle,
   ViewerShape,
@@ -67,16 +68,18 @@ const pointsOf = (s: ViewerShape): number[] =>
 })
 export class DicomViewerComponent {
   readonly dicomUrl = input.required<string>();
+  /** `dicom` for a DICOM file, `image` for a PNG / JPEG. */
+  readonly kind = input<'dicom' | 'image'>('dicom');
   /** Saved marks + comments to draw on load. */
   readonly annotations = input<ImageAnnotation[]>([]);
   readonly canAnnotate = input(false);
   /** Name stamped on new comments. */
   readonly author = input('');
-  readonly saving = input(false);
-  /** The doctor pressed "Save annotations". The parent persists and then feeds the result back via `annotations`. */
-  readonly annotationsSave = output<ImageAnnotation[]>();
-  /** True while there are marks / comments that are not saved yet. */
-  readonly dirtyChange = output<boolean>();
+  /**
+   * The marks (with their comments) after every change. The viewer never saves anything itself: the
+   * page keeps the list and stores it together with the assessment (Save draft / Submit).
+   */
+  readonly annotationsChange = output<ImageAnnotation[]>();
 
   protected readonly maxLength = MAX_ANNOTATION_COMMENT_LENGTH;
   protected readonly toolLabel = TOOL_LABEL;
@@ -86,6 +89,8 @@ export class DicomViewerComponent {
   protected readonly activeTool = signal(DEFAULT_PRIMARY_TOOL);
   protected readonly inverted = signal(false);
   protected readonly status = signal<'loading' | 'ready' | 'error'>('loading');
+  /** The image shows but its host blocks reading it (CORS): view-only fallback, no marks. */
+  protected readonly blocked = signal(false);
   protected readonly fullscreen = signal(false);
   protected readonly panelOpen = signal(false);
   protected readonly popover = signal<Popover | null>(null);
@@ -96,7 +101,9 @@ export class DicomViewerComponent {
   private readonly order = signal<string[]>([]);
   private readonly renderTick = signal(0);
   private readonly areaSize = signal({ w: 0, h: 0 });
-  private readonly savedFingerprint = signal('[]');
+  /** Marks as the page last knew them (what came in, or what this viewer last reported). */
+  private lastReported = '[]';
+  private readonly restoredMarks = signal(false);
 
   private readonly shell = viewChild.required<ElementRef<HTMLDivElement>>('shell');
   private readonly area = viewChild.required<ElementRef<HTMLDivElement>>('area');
@@ -133,12 +140,6 @@ export class DicomViewerComponent {
   });
   protected readonly savedItems = computed(() => this.items().filter((i) => i.meta));
 
-  protected readonly dirty = computed(
-    () =>
-      this.fingerprint(this.savedItems().map((i) => this.toAnnotation(i))) !==
-      this.savedFingerprint(),
-  );
-
   protected readonly popoverItem = computed(() => {
     const p = this.popover();
     return p ? (this.items().find((i) => i.uid === p.uid) ?? null) : null;
@@ -157,8 +158,9 @@ export class DicomViewerComponent {
   constructor() {
     effect(() => {
       const url = this.dicomUrl();
+      const kind = this.kind();
       const el = this.host().nativeElement;
-      untracked(() => void this.load(el, url));
+      untracked(() => void this.load(el, url, kind));
     });
 
     // Draw the saved marks once the image is up (not again after a save - they're already there).
@@ -166,12 +168,22 @@ export class DicomViewerComponent {
       const ready = this.status() === 'ready';
       const saved = this.annotations();
       untracked(() => {
-        this.savedFingerprint.set(this.fingerprint(saved));
+        this.lastReported = this.fingerprint(saved);
         if (ready && !this.restored) this.restore(saved);
       });
     });
 
-    effect(() => this.dirtyChange.emit(this.dirty()));
+    // Report every change of the marks to the page (not the initial restore of what it handed in).
+    effect(() => {
+      const list = this.savedItems().map((i) => this.toAnnotation(i));
+      if (!this.restoredMarks()) return;
+      untracked(() => {
+        const fp = this.fingerprint(list);
+        if (fp === this.lastReported) return;
+        this.lastReported = fp;
+        this.annotationsChange.emit(list);
+      });
+    });
 
     inject(DestroyRef).onDestroy(() => {
       this.generation++;
@@ -213,7 +225,7 @@ export class DicomViewerComponent {
   }
 
   protected retry(): void {
-    void this.load(this.host().nativeElement, this.dicomUrl());
+    void this.load(this.host().nativeElement, this.dicomUrl(), this.kind());
   }
 
   // ---- marks & comments ----------------------------------------------------------------
@@ -253,6 +265,7 @@ export class DicomViewerComponent {
     );
     this.order.set(saved.map((a) => a.id));
     this.refreshShapes();
+    this.restoredMarks.set(true);
   }
 
   protected open(uid: string): void {
@@ -307,12 +320,6 @@ export class DicomViewerComponent {
     this.handle?.selectShape(null);
   }
 
-  protected save(): void {
-    this.closePopover();
-    this.refreshShapes();
-    this.annotationsSave.emit(this.savedItems().map((i) => this.toAnnotation(i)));
-  }
-
   private toAnnotation(i: { uid: string; shape: ViewerShape; meta: Meta | null }): ImageAnnotation {
     return {
       id: i.uid,
@@ -348,17 +355,19 @@ export class DicomViewerComponent {
     this.resizeObserver = null;
   }
 
-  private async load(el: HTMLDivElement, url: string): Promise<void> {
+  private async load(el: HTMLDivElement, url: string, kind: 'dicom' | 'image'): Promise<void> {
     const gen = ++this.generation;
     this.detach();
     this.handle?.destroy();
     this.handle = null;
     this.restored = false;
+    this.restoredMarks.set(false);
     this.shapes.set([]);
     this.popover.set(null);
     this.status.set('loading');
+    this.blocked.set(false);
     try {
-      const handle = await this.engine.mount(el, url);
+      const handle = await this.engine.mount(el, url, kind);
       if (gen !== this.generation) return handle.destroy(); // superseded / destroyed while loading
       this.handle = handle;
       this.offRender = handle.onRender(() => this.renderTick.update((n) => n + 1));
@@ -376,7 +385,8 @@ export class DicomViewerComponent {
       if (gen !== this.generation) return;
       console.error('[DicomViewer] failed to load image', err);
       this.status.set('error');
-      this.errors.notify('Could not load the X-ray image.');
+      if (err instanceof ImageBlockedError) this.blocked.set(true);
+      else this.errors.notify('Could not load the X-ray image.');
     }
   }
 }

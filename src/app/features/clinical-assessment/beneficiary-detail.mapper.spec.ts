@@ -1,5 +1,11 @@
 import { ApiBeneficiaryDetail, ApiGeneralExamination } from '../../core/models/case.model';
-import { humanize, parseRiskFactors, riskLabel, toCase } from './beneficiary-detail.mapper';
+import {
+  humanize,
+  orderTypeLabel,
+  parseRiskFactors,
+  riskLabel,
+  toCase,
+} from './beneficiary-detail.mapper';
 
 const address = {
   addressLine1: 'Che.B. Nawagaon',
@@ -502,23 +508,20 @@ describe('editing rules (draftEditable) and saved assessments', () => {
   const mine = { byDoctor: 'chetan03', mine: true, lockedUntil: '2026-11-28T18:20:00' };
   const other = { byDoctor: 'Dr X', mine: false, lockedUntil: '2026-11-28T18:20:00' };
 
-  it("the backend's draftEditable decides (true / false)", () => {
-    expect(toCase(REAL, {}, { draft: null, draftEditable: true }).draftEditable).toBeTrue();
-    expect(
-      toCase(REAL, { inReview: mine }, { draft: null, draftEditable: false }).draftEditable,
-    ).toBeFalse();
+  it("the beneficiary response's draftEditable is the only rule (true / false)", () => {
+    expect(toCase({ ...REAL, draftEditable: true }).draftEditable).toBeTrue();
+    expect(toCase({ ...REAL, draftEditable: false }).draftEditable).toBeFalse();
   });
 
-  it('without an answer from the server, "I hold the review lock" (from the list) decides', () => {
-    expect(toCase(REAL, { inReview: mine }).draftEditable).toBeTrue();
-    expect(toCase(REAL, { inReview: other }).draftEditable).toBeFalse();
-    expect(toCase(REAL, {}).draftEditable).toBeFalse();
-  });
-
-  it('a completed case is never editable', () => {
+  it('nothing else makes the case editable: not the lock, not the assessments call, not the status', () => {
+    expect(toCase(REAL, { inReview: mine }).draftEditable).toBeFalse(); // no key = read-only
     expect(
-      toCase(REAL, { status: 'COMPLETED', inReview: mine }, { draftEditable: true }).draftEditable,
+      toCase({ ...REAL, draftEditable: false }, { inReview: mine }, [draft as never]).draftEditable,
     ).toBeFalse();
+    expect(
+      toCase({ ...REAL, draftEditable: true }, { status: 'COMPLETED', inReview: other })
+        .draftEditable,
+    ).toBeTrue(); // the server said so
   });
 
   it('keeps who holds the lock', () => {
@@ -527,7 +530,7 @@ describe('editing rules (draftEditable) and saved assessments', () => {
   });
 
   it('turns the saved draft into form values (advice flags -> advice list)', () => {
-    const c = toCase(REAL, {}, { draft, draftEditable: true });
+    const c = toCase(REAL, {}, [draft as never]);
     expect(c.hasDraft).toBeTrue();
     expect(c.draft).toEqual({
       assessmentDate: '2026-11-27',
@@ -599,7 +602,6 @@ describe('editing rules (draftEditable) and saved assessments', () => {
     expect(c.assessments.map((a) => a.visitNo)).toEqual([1, 2]);
     expect(c.draft?.notes).toBe('Cough for 3 weeks');
     expect(c.hasDraft).toBeTrue();
-    expect(c.draftEditable).toBeTrue();
   });
 });
 
@@ -672,5 +674,181 @@ describe('real values seen in the API (case 7)', () => {
       screenings: [{ ...REAL.screenings[0], symptomatic: 'No', coughMoreThan2Weeks: false }],
     } as unknown as ApiBeneficiaryDetail);
     expect(no.tbSymptomStatus).toBe('asymptomatic');
+  });
+});
+
+describe('visits and orders', () => {
+  const screening = (visitCode: number, visitDate: string) =>
+    ({ ...REAL.screenings[0], visitCode, visitDate }) as ApiBeneficiaryDetail['screenings'][0];
+
+  it('lists every visit newest first and defaults to the response visitCode', () => {
+    const c = toCase({
+      ...REAL,
+      visitCode: 20,
+      screenings: [screening(20, '2026-11-29T11:00:00'), screening(10, '2026-10-01T09:00:00')],
+      opdVisits: [],
+      deviceOrders: [],
+      appTests: [],
+    });
+    expect(c.visits).toEqual([
+      { visitCode: 20, visitDate: '2026-11-29T11:00:00' },
+      { visitCode: 10, visitDate: '2026-10-01T09:00:00' },
+    ]);
+    expect(c.visitCode).toBe(20);
+  });
+
+  it('falls back to the latest visit when the response has no visitCode', () => {
+    const c = toCase({
+      ...REAL,
+      visitCode: undefined,
+      screenings: [screening(10, '2026-10-01T09:00:00'), screening(20, '2026-11-29T11:00:00')],
+    });
+    expect(c.visitCode).toBe(20);
+  });
+
+  it('lists a test recorded without a visitCode as a visit that cannot be opened', () => {
+    const c = toCase({
+      ...REAL,
+      visitCode: 20,
+      screenings: [screening(20, '2026-11-29T11:00:00')],
+      opdVisits: [],
+      deviceOrders: [],
+      appTests: [
+        { ...REAL.appTests[0], visitCode: null, visitDate: '2026-07-27T11:27:23' },
+      ] as ApiBeneficiaryDetail['appTests'],
+    });
+    expect(c.visits).toEqual([
+      { visitCode: 20, visitDate: '2026-11-29T11:00:00' },
+      { visitCode: null, visitDate: '2026-07-27T11:27:23' },
+    ]);
+    expect(c.visitCode).toBe(20);
+  });
+
+  it("the dropdown is the response's own visits list (newest first), not derived from the tests", () => {
+    const c = toCase({
+      ...REAL,
+      visitCode: 10040902692847,
+      visits: [
+        { visitCode: 144, visitDate: '2026-07-01T16:46:34', vanID: null },
+        { visitCode: 10040902692847, visitDate: '2026-08-24T11:54:02', vanID: 409 },
+        { visitCode: 10000102692322, visitDate: '2026-07-13T12:20:48' },
+      ],
+      // none of these should add entries
+      appTests: [{ ...REAL.appTests[0], visitCode: null, visitDate: '2026-06-24T16:43:51' }],
+    });
+    expect(c.visits.map((v) => v.visitCode)).toEqual([10040902692847, 10000102692322, 144]);
+    expect(c.visits.every((v) => v.visitCode !== null)).toBeTrue();
+    expect(c.visitCode).toBe(10040902692847);
+  });
+
+  it('keeps the device orders for the viewer tags', () => {
+    expect(toCase({ ...REAL, deviceOrders: [] }).deviceOrders).toEqual([]);
+  });
+
+  it('formats order types', () => {
+    expect(orderTypeLabel('XRAY_CHEST')).toBe('Chest X-ray');
+    expect(orderTypeLabel('MTB')).toBe('MTB');
+    expect(orderTypeLabel('LIQUID_CULTURE')).toBe('Liquid Culture');
+  });
+});
+
+describe('stored marks from the assessments call', () => {
+  const mark = (id: string) => ({
+    id,
+    tool: 'RectangleROI',
+    comment: 'c',
+    authorUserID: 1,
+    author: 'Dr X',
+    updatedAt: '2026-12-01T15:39:14',
+    shape: { data: {} },
+  });
+  const draft = (over: object) =>
+    ({
+      assessmentID: 1,
+      visitNo: null,
+      draft: true,
+      assessmentDate: '2026-12-01',
+      doctorUserID: 1,
+      doctorName: 'x',
+      specialistType: 'MEDICAL_OFFICER',
+      cxrAvailable: true,
+      cxrQualityAdequate: true,
+      cxrInterpretation: null,
+      clinicalNotes: null,
+      outcome: null,
+      adviceNaat: false,
+      adviceRepeatCxr: false,
+      adviceReferHigherCentre: false,
+      adviceOtherInvestigations: false,
+      otherInvestigationDetails: null,
+      remarks: null,
+      resultingStatus: null,
+      submittedAt: null,
+      lastSavedAt: null,
+      ...over,
+    }) as never;
+
+  it("an open case gets its draft's marks per image", () => {
+    const c = toCase(REAL, { status: 'PENDING_INITIAL' }, [
+      draft({
+        cxrAnnotations: [
+          { imageID: 132, annotations: [mark('a')] },
+          { imageID: 140, annotations: [mark('b'), mark('c')] },
+        ],
+      }),
+    ]);
+    expect(Object.keys(c.savedMarks)).toEqual(['132', '140']);
+    expect(c.savedMarks[140].map((m) => m.id)).toEqual(['b', 'c']);
+    expect(c.savedMarks[132][0].author).toBe('Dr X');
+  });
+
+  it("a completed case shows its latest submitted assessment's marks", () => {
+    const c = toCase(REAL, { status: 'COMPLETED' }, [
+      draft({
+        draft: false,
+        visitNo: 1,
+        cxrAnnotations: [{ imageID: 1, annotations: [mark('old')] }],
+      }),
+      draft({
+        assessmentID: 2,
+        draft: false,
+        visitNo: 2,
+        cxrAnnotations: [{ imageID: 2, annotations: [mark('new')] }],
+      }),
+    ]);
+    expect(Object.keys(c.savedMarks)).toEqual(['2']);
+  });
+
+  it('a re-review (no draft yet) shows the marks of the previous submitted assessment', () => {
+    const c = toCase(REAL, { status: 'PENDING_RE_REVIEW' }, [
+      draft({
+        draft: false,
+        visitNo: 1,
+        cxrAnnotations: [{ imageID: 138, annotations: [mark('prev')] }],
+      }),
+    ]);
+    expect(c.savedMarks[138].map((m) => m.id)).toEqual(['prev']);
+  });
+
+  it('on a re-review the open draft replaces the previous marks image by image', () => {
+    const c = toCase(REAL, { status: 'PENDING_RE_REVIEW' }, [
+      draft({
+        assessmentID: 1,
+        draft: false,
+        visitNo: 1,
+        cxrAnnotations: [
+          { imageID: 138, annotations: [mark('old138')] },
+          { imageID: 140, annotations: [mark('old140')] },
+        ],
+      }),
+      draft({ assessmentID: 2, cxrAnnotations: [{ imageID: 138, annotations: [mark('new138')] }] }),
+    ]);
+    expect(c.savedMarks[138].map((m) => m.id)).toEqual(['new138']);
+    expect(c.savedMarks[140].map((m) => m.id)).toEqual(['old140']);
+  });
+
+  it('no marks when the assessment has none', () => {
+    expect(toCase(REAL, { status: 'PENDING_INITIAL' }, [draft({})]).savedMarks).toEqual({});
+    expect(toCase(REAL).savedMarks).toEqual({});
   });
 });

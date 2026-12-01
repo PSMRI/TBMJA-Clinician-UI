@@ -1,4 +1,4 @@
-import { assessmentToPayload, assessmentToRecord } from './assessment-api.mapper';
+import { assessmentMarks, assessmentToPayload, assessmentToRecord } from './assessment-api.mapper';
 import {
   ApiAppTest,
   ApiAssessmentDraft,
@@ -14,6 +14,7 @@ import {
   Diagnostics,
   NaatStatus,
   PendingType,
+  VisitOption,
 } from '../../core/models/case.model';
 
 /** What the list already knew about this case; the detail endpoint doesn't repeat it. */
@@ -61,6 +62,10 @@ const ACRONYMS: Record<string, string> = {
   Covid: 'COVID',
   Naat: 'NAAT',
   Cxr: 'CXR',
+  Mtb: 'MTB',
+  Mdr: 'MDR',
+  Rif: 'RIF',
+  Cad: 'CAD',
 };
 
 /** "NOT_DONE" -> "Not done"; leaves null / empty alone. */
@@ -69,6 +74,15 @@ export function humanize(v: string | null | undefined): string | undefined {
   const t = v.toLowerCase().replace(/[_-]+/g, ' ').trim();
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
+
+/** Order types whose plain title-casing reads badly. */
+const ORDER_LABELS: Record<string, string> = {
+  XRAY_CHEST: 'Chest X-ray',
+  MTB: 'MTB',
+  MTB_PLUS: 'MTB Plus',
+  XRAY_CHEST_ANNOTATED: 'Chest X-ray (annotated)',
+  MDR_RIF: 'MDR-RIF',
+};
 
 const titleWords = (v: string) =>
   v
@@ -80,6 +94,9 @@ const titleWords = (v: string) =>
       return ACRONYMS[cap] ?? cap;
     })
     .join(' ');
+
+/** "XRAY_CHEST" -> "Chest X-ray"; unknown types are title-cased ("LIQUID_CULTURE" -> "Liquid Culture"). */
+export const orderTypeLabel = (type: string): string => ORDER_LABELS[type] ?? titleWords(type);
 
 export const riskLabel = (code: string) => RISK_LABELS[code] ?? titleWords(code);
 
@@ -322,13 +339,12 @@ const naatStatusOf = (r: string | undefined): NaatStatus =>
 
 /**
  * The assessments API returns `data` as a flat list (a draft has `draft: true`, a submitted visit
- * `draft: false` + `visitNo`); an object form `{draft, draftEditable, assessments}` is tolerated too.
+ * `draft: false` + `visitNo`); an object form `{draft, assessments}` is tolerated too.
  * Submitted visits come back oldest first, drafts by save time (latest last).
  */
 export function splitAssessments(saved: ApiAssessmentsResponse | ApiAssessmentDraft[] | null): {
   drafts: ApiAssessmentDraft[];
   submitted: ApiAssessmentDraft[];
-  draftEditable?: boolean;
 } {
   const list = Array.isArray(saved)
     ? saved
@@ -340,7 +356,6 @@ export function splitAssessments(saved: ApiAssessmentsResponse | ApiAssessmentDr
   return {
     drafts: list.filter((a) => a.draft).sort(bySaved),
     submitted: list.filter((a) => !a.draft).sort(byVisit),
-    draftEditable: Array.isArray(saved) ? undefined : saved?.draftEditable,
   };
 }
 
@@ -364,6 +379,52 @@ export function withDefaults(d: ApiBeneficiaryDetail): ApiBeneficiaryDetail {
   };
 }
 
+/**
+ * The visit dropdown's entries, newest first: the response's own `visits` list. Only an older
+ * response without that list falls back to {@link visitsFromRecords}.
+ */
+export function buildVisits(d: ApiBeneficiaryDetail): VisitOption[] {
+  if (!Array.isArray(d.visits)) return visitsFromRecords(d);
+  return d.visits
+    .filter((v) => typeof v?.visitCode === 'number' && !!v.visitDate)
+    .map((v) => ({ visitCode: v.visitCode, visitDate: v.visitDate }))
+    .sort((a, b) => b.visitDate.localeCompare(a.visitDate) || b.visitCode - a.visitCode);
+}
+
+/**
+ * Fallback: every visit the response has records for, newest first. A visit shows up in any list that carries
+ * its `visitCode`; its date is the screening's, else the OPD visit's, else the first record's.
+ */
+function visitsFromRecords(d: ApiBeneficiaryDetail): VisitOption[] {
+  const dates = new Map<number, string>();
+  const add = (code: number | null | undefined, date: string | null | undefined) => {
+    if (typeof code === 'number' && date && !dates.has(code)) dates.set(code, date);
+  };
+  d.screenings.forEach((r) => add(r.visitCode, r.visitDate));
+  d.opdVisits.forEach((r) => add(r.visitCode, r.visitDate));
+  d.generalExaminations.forEach((r) => add(r.visitCode, r.examinedOn));
+  d.vitals.forEach((r) => add(r.visitCode, r.recordedOn));
+  d.anthropometry.forEach((r) => add(r.visitCode, r.recordedOn));
+  d.appTests.forEach((r) => add(r.visitCode, r.visitDate));
+  d.deviceOrders.forEach((r) => add(r.visitCode, r.orderedOn));
+  d.tbSuspected.forEach((r) => add(r.visitCode, r.visitDate));
+  add(d.visitCode, d.screenings[0]?.visitDate ?? d.opdVisits[0]?.visitDate);
+  const visits: VisitOption[] = [...dates].map(([visitCode, visitDate]) => ({
+    visitCode,
+    visitDate,
+  }));
+
+  // Tests recorded without a visitCode are still visits: list them (by day) so they are not hidden.
+  const day = (iso: string) => iso.slice(0, 10);
+  const days = new Set(visits.map((v) => day(v.visitDate)));
+  for (const t of d.appTests) {
+    if (t.visitCode != null || !t.visitDate || days.has(day(t.visitDate))) continue;
+    days.add(day(t.visitDate));
+    visits.push({ visitCode: null, visitDate: t.visitDate });
+  }
+  return visits.sort((a, b) => b.visitDate.localeCompare(a.visitDate));
+}
+
 /** Builds the beneficiary page's model from the detail API response. */
 export function toCase(
   response: ApiBeneficiaryDetail,
@@ -384,15 +445,15 @@ export function toCase(
       ? 're-review'
       : 'initial';
   const latest = d.screenings[0];
-  const { drafts, submitted, draftEditable: serverEditable } = splitAssessments(saved);
+  const { drafts, submitted } = splitAssessments(saved);
   // Oldest first, so the last entry is the latest visit.
   const assessments = submitted.map(assessmentToRecord);
   const latestDraft = drafts[drafts.length - 1];
   const draft = latestDraft ? assessmentToPayload(latestDraft) : undefined;
   const lock = listing.inReview ?? null;
-  // The backend's own answer wins; otherwise "I hold the lock" from the list card.
-  const draftEditable =
-    !completed && (typeof serverEditable === 'boolean' ? serverEditable : lock?.mine === true);
+  const visits = buildVisits(d);
+  // The beneficiary call's `draftEditable` is the only rule (missing = read-only).
+  const draftEditable = d.draftEditable === true;
 
   return {
     id: String(d.caseID),
@@ -422,10 +483,19 @@ export function toCase(
     cxrAvailable: !!diagnostics.cxr.imageUrl || !!diagnostics.cxr.result,
     advice: [],
     assessmentCount: assessments.length,
+    // Marks on the images: a completed case shows its latest submitted assessment's. An open case
+    // starts from the latest submitted assessment's marks (a re-review sees what was marked before),
+    // with the open draft's marks replacing them image by image.
+    savedMarks: completed
+      ? assessmentMarks(submitted.at(-1))
+      : { ...assessmentMarks(submitted.at(-1)), ...assessmentMarks(latestDraft) },
     profile: p,
     summary,
     diagnostics,
     assessments,
+    visitCode: d.visitCode ?? visits.find((v) => v.visitCode !== null)?.visitCode ?? null,
+    visits,
+    deviceOrders: d.deviceOrders,
     draft,
     draftEditable,
     lock,

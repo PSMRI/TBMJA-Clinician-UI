@@ -286,6 +286,16 @@ export interface ApiDocument {
   available: boolean;
 }
 
+/** GET case/{caseID}/documents/{documentID}: a short-lived (see expiresInSeconds) link to the file. */
+export interface ApiDocumentLink {
+  documentID: number;
+  documentType: string;
+  contentType: string;
+  fileName: string;
+  downloadUrl: string;
+  expiresInSeconds: number;
+}
+
 export interface ApiDeviceResult {
   resultType: string;
   resultSummary: string | null;
@@ -397,17 +407,37 @@ export interface ApiAssessmentDraft {
   resultingStatus: string | null;
   submittedAt: string | null;
   lastSavedAt: string | null;
+  /** The marks drawn on this assessment's images, one entry per image. */
+  cxrAnnotations?: ApiCxrAnnotation[] | null;
+}
+
+/** One image's marks as the assessments call returns them (the backend adds who / when). */
+export interface ApiCxrAnnotation {
+  caseID?: number;
+  imageID: number;
+  versionNo?: number | null;
+  lastSavedAt?: string | null;
+  savedBy?: string | null;
+  note?: string | null;
+  dicom?: unknown;
+  annotations: {
+    id: string;
+    tool: string;
+    comment: string;
+    authorUserID?: number;
+    author?: string | null;
+    updatedAt?: string | null;
+    shape: Record<string, unknown>;
+  }[];
 }
 
 /**
  * `data` of the assessments call. The exact shape of this endpoint was not documented, so it is
- * read tolerantly: `draft` (object | null), `draftEditable` (boolean) and, if present, a list of
+ * read tolerantly: `draft` (object | null) and, if present, a list of
  * past assessments under `assessments`.
  */
 export interface ApiAssessmentsResponse {
   draft?: ApiAssessmentDraft | null;
-  /** true only for the doctor who holds the review lock on this case (backend rule). */
-  draftEditable?: boolean;
   assessments?: ApiAssessmentDraft[];
 }
 
@@ -420,6 +450,7 @@ export interface CaseLock {
 
 /** anthropometry[0]: body measurements (AnthropometryDetails). */
 export interface ApiAnthropometry {
+  visitCode?: number | null;
   anthropometryID?: number;
   recordedOn?: string | null;
   weightKg: number | null;
@@ -434,6 +465,7 @@ export interface ApiAnthropometry {
 
 /** vitals[0] (VitalsDetails). Temperature is a bare value (the Normal / Fever label is derived by the UI). */
 export interface ApiVital {
+  visitCode?: number | null;
   vitalsID?: number;
   recordedOn?: string | null;
   temperature: number | null;
@@ -452,6 +484,8 @@ export interface ApiVital {
 
 /** generalExaminations[0]: examination findings. Signs are text such as "Present" / "Absent". */
 export interface ApiGeneralExamination {
+  examinedOn?: string | null;
+  visitCode?: number | null;
   pulseRate: number | null;
   systolicBp: number | null;
   diastolicBp: number | null;
@@ -527,8 +561,25 @@ export interface ApiOpdNote {
   notes: string | null;
 }
 
+/** One entry of the beneficiary response's `visits` list (feeds the visit dropdown). */
+export interface ApiVisit {
+  visitCode: number;
+  /** ISO date-time of the visit. */
+  visitDate: string;
+  vanID?: number | null;
+}
+
 export interface ApiBeneficiaryDetail {
   caseID: number;
+  /**
+   * May the logged-in doctor edit the assessment of this visit? The single source of truth for
+   * read-only vs editable: the page follows it and does not derive it from anything else.
+   */
+  draftEditable?: boolean;
+  /** Every visit of the beneficiary (the visit dropdown's source). */
+  visits?: ApiVisit[];
+  /** The visit this response is for (the latest one unless a visitCode was asked for). */
+  visitCode?: number | null;
   profile: ApiProfile;
   screenings: ApiScreening[];
   generalExaminations: ApiGeneralExamination[];
@@ -540,6 +591,14 @@ export interface ApiBeneficiaryDetail {
   deviceOrders: ApiDeviceOrder[];
   tbSuspected: ApiTbSuspected[];
   tbConfirmed: ApiTbConfirmed[];
+}
+
+/** One entry of the visit dropdown: a visit the beneficiary has records for. */
+export interface VisitOption {
+  /** null: a visit the records mention without a visitCode (e.g. an older test); it cannot be opened. */
+  visitCode: number | null;
+  /** ISO date of the visit. */
+  visitDate: string;
 }
 
 export interface CaseListItem {
@@ -642,6 +701,36 @@ export interface ImageAnnotation {
 
 export const MAX_ANNOTATION_COMMENT_LENGTH = 300;
 
+/** File format of a document. All three share the same annotation structure. */
+export type DocumentFormat = 'DICOM' | 'PNG' | 'JPEG';
+
+/** The marks on one document (image). `documentID` is the `imageID` the backend ties them to. */
+export interface ImageMarks {
+  documentID: number;
+  annotations: ImageAnnotation[];
+}
+
+/** {@link ImageMarks} plus what the viewer knows about the document. */
+export interface DocumentAnnotations extends ImageMarks {
+  /** e.g. XRAY_CHEST */
+  documentType: string;
+  format: DocumentFormat;
+  annotations: ImageAnnotation[];
+}
+
+/**
+ * One entry of `cxrAnnotations` in the assessment draft / submit body: the marks on one image. The
+ * backend adds who made them and when. `note` is free text about the image (not captured yet) and
+ * `dicom` is reserved - both null.
+ */
+export interface CxrAnnotationRequest {
+  /** The document the marks are drawn on (`documentID` of the image). */
+  imageID: number;
+  dicom: null;
+  note: string | null;
+  annotations: Pick<ImageAnnotation, 'id' | 'tool' | 'comment' | 'shape'>[];
+}
+
 export interface AssessmentPayload {
   /** yyyy-mm-dd */
   assessmentDate: string;
@@ -699,9 +788,15 @@ export interface Case extends Omit<
   diagnostics: Diagnostics;
   /** Submitted visits, oldest first. */
   assessments: AssessmentRecord[];
+  /** Stored marks per image (documentID): the open draft's, or the latest submitted assessment's. */
+  savedMarks: Record<number, ImageAnnotation[]>;
+  /** The visit the page shows; sent as `visitCode` with the assessment draft / submit. */
+  visitCode: number | null;
+  /** Every visit the beneficiary has, newest first (the first one is the default). */
+  visits: VisitOption[];
+  /** Lab / imaging orders of the visit; the CXR viewer lists one tag per order. */
+  deviceOrders: ApiDeviceOrder[];
   draft?: AssessmentPayload;
-  /** Marks + comments the specialist saved on the CXR image. */
-  annotations?: ImageAnnotation[];
 }
 
 export const NO_PHONE = '9999999999';

@@ -1,6 +1,7 @@
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { Case } from '../../core/models/case.model';
+import { MaskNamePipe } from '../../shared/pipes/mask.pipes';
 
 const NOTHING = 'Nothing Relevant Reported';
 
@@ -8,7 +9,7 @@ const NOTHING = 'Nothing Relevant Reported';
 @Component({
   selector: 'app-clinical-summary',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe],
+  imports: [DatePipe, MaskNamePipe],
   template: `
     <dl class="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
       <div>
@@ -17,7 +18,7 @@ const NOTHING = 'Nothing Relevant Reported';
       </div>
       <div>
         <dt class="text-xs text-muted-foreground">Beneficiary name</dt>
-        <dd>{{ c().name }}</dd>
+        <dd>{{ c().name | maskName }}</dd>
       </div>
       <div>
         <dt class="text-xs text-muted-foreground">Weight / Height / BMI</dt>

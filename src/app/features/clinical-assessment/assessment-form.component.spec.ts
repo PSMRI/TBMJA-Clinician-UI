@@ -27,10 +27,6 @@ describe('AssessmentFormComponent (PRD rules)', () => {
     fixture.detectChanges();
     cmp = fixture.componentInstance;
   };
-  const button = (label: string) =>
-    [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].find((b) =>
-      b.textContent?.trim().startsWith(label),
-    )!;
   const withCxr = caseWithCxr;
   const withoutCxr = caseWithoutCxr;
 
@@ -103,6 +99,16 @@ describe('AssessmentFormComponent (PRD rules)', () => {
     expect(d.errors?.['beforeEvidence']).toBeTrue();
   });
 
+  it('assessment date is compared by day only: the evidence day itself is allowed, whatever the time', () => {
+    setup(withCxr()); // latest evidence: NAAT on 2026-11-13T10:00:00
+    const d = f().controls.assessmentDate;
+    d.setValue('2026-11-13');
+    expect(d.errors?.['beforeEvidence']).toBeUndefined();
+    d.setValue('2026-11-12');
+    expect(d.errors?.['beforeEvidence']).toBeTrue();
+    expect(fixture.nativeElement.textContent).not.toContain('T10:00:00');
+  });
+
   it('remarks: max 200 chars and alphanumeric', () => {
     setup(withCxr());
     const r = f().controls.remarks;
@@ -151,7 +157,7 @@ describe('AssessmentFormComponent (PRD rules)', () => {
       setup(withCxr());
       const spy = spyOn(cmp.saveDraft, 'emit');
       edit('Cough for 3 weeks');
-      button('Save draft').click();
+      cmp.onSaveDraft();
       expect(spy).toHaveBeenCalledTimes(1);
       expect(spy).toHaveBeenCalledWith(jasmine.objectContaining({ notes: 'Cough for 3 weeks' }));
     });
@@ -160,69 +166,33 @@ describe('AssessmentFormComponent (PRD rules)', () => {
       setup(withCxr());
       const spy = spyOn(cmp.saveDraft, 'emit');
       expect(f().valid).toBeFalse();
-      button('Save draft').click();
+      cmp.onSaveDraft();
       expect(spy).toHaveBeenCalledTimes(1);
     });
 
-    it('shows "Unsaved changes" after an edit, until the draft is saved', () => {
+    it('tracks "unsaved" after an edit until markSaved (the page shows it next to its buttons)', () => {
       setup(withCxr());
-      const el = fixture.nativeElement as HTMLElement;
-      expect(el.textContent).not.toContain('Unsaved changes');
+      expect(cmp.unsaved()).toBeFalse();
       edit('Cough for 3 weeks');
-      fixture.detectChanges();
-      expect(el.textContent).toContain('Unsaved changes');
-      fixture.componentRef.setInput('draftStatus', { state: 'saved', at: new Date() });
+      expect(cmp.unsaved()).toBeTrue();
       cmp.markSaved();
-      fixture.detectChanges();
-      expect(el.textContent).not.toContain('Unsaved changes');
-      expect(el.textContent).toContain('Draft saved');
-    });
-
-    it('does not claim "Draft saved" once the doctor edits again', () => {
-      setup(withCxr());
-      const el = fixture.nativeElement as HTMLElement;
-      fixture.componentRef.setInput('draftStatus', { state: 'saved', at: new Date() });
-      cmp.markSaved();
-      fixture.detectChanges();
-      expect(el.textContent).toContain('Draft saved');
-      edit('One more change');
-      fixture.detectChanges();
-      expect(el.textContent).toContain('Unsaved changes');
-      expect(el.textContent).not.toContain('Draft saved');
-    });
-
-    it('shows saving and failure states', () => {
-      setup(withCxr());
-      const el = fixture.nativeElement as HTMLElement;
-      fixture.componentRef.setInput('draftStatus', { state: 'saving' });
-      fixture.detectChanges();
-      expect(el.textContent).toContain('Saving draft');
-      fixture.componentRef.setInput('draftStatus', {
-        state: 'error',
-        message: 'Case already submitted',
-      });
-      fixture.detectChanges();
-      expect(el.textContent).toContain('Draft not saved: Case already submitted');
+      expect(cmp.unsaved()).toBeFalse();
     });
   });
 
   describe('read-only until the doctor may edit (draftEditable)', () => {
     const el = () => fixture.nativeElement as HTMLElement;
 
-    it('editable: Save draft and Submit are enabled', () => {
+    it('editable: the fields are enabled', () => {
       setup(withCxr());
-      expect(button('Save draft').hasAttribute('disabled')).toBeFalse();
-      expect(button('Submit').hasAttribute('disabled')).toBeFalse();
       expect(f().controls.notes.enabled).toBeTrue();
     });
 
-    it('not editable: every field is disabled and Save draft / Submit are disabled', () => {
+    it('not editable: every field is disabled', () => {
       setup(withCxr());
       fixture.componentRef.setInput('editable', false);
       fixture.detectChanges();
       expect(f().disabled).toBeTrue();
-      expect(button('Save draft').hasAttribute('disabled')).toBeTrue();
-      expect(button('Submit').hasAttribute('disabled')).toBeTrue();
       // the controls that are not part of the reactive form are locked too
       expect(
         el().querySelector('app-assisted-textarea textarea')!.hasAttribute('disabled'),
@@ -232,16 +202,24 @@ describe('AssessmentFormComponent (PRD rules)', () => {
       ).toBeTrue();
     });
 
+    it('not editable: the outcome dropdown is read-only too (the select ignores form disabling)', () => {
+      setup(withCxr());
+      const select = () =>
+        (fixture.nativeElement as HTMLElement).querySelector('z-select#outcome')!;
+      expect(select().hasAttribute('data-disabled')).toBeFalse();
+      fixture.componentRef.setInput('editable', false);
+      fixture.detectChanges();
+      expect(select().hasAttribute('data-disabled')).toBeTrue();
+    });
+
     it('not editable: Submit and Save draft do nothing', () => {
       setup(withCxr());
       const submitted = spyOn(cmp.submitted, 'emit');
       const saveDraft = spyOn(cmp.saveDraft, 'emit');
       fixture.componentRef.setInput('editable', false);
       fixture.detectChanges();
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (cmp as any).submit();
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (cmp as any).onSaveDraft();
+      expect(cmp.submit()).toBeFalse();
+      cmp.onSaveDraft();
       expect(submitted).not.toHaveBeenCalled();
       expect(saveDraft).not.toHaveBeenCalled();
     });
@@ -256,7 +234,6 @@ describe('AssessmentFormComponent (PRD rules)', () => {
       expect(f().controls.remarks.enabled).toBeTrue();
       expect(f().controls.notes.disabled).toBeTrue(); // still off: quality is not adequate
       expect(f().controls.cxrQualityAdequate.enabled).toBeTrue();
-      expect(button('Submit').hasAttribute('disabled')).toBeFalse();
     });
 
     it('shows a saved draft read-only', () => {
@@ -309,7 +286,7 @@ describe('AssessmentFormComponent (PRD rules)', () => {
       otherInvestigationDetails: '',
       remarks: 'Start evaluation',
     };
-    const open = (over: Partial<typeof visit> = {}, showActions = false) => {
+    const open = (over: Partial<typeof visit> = {}) => {
       TestBed.configureTestingModule({
         providers: [provideHttpClient(), provideHttpClientTesting()],
       });
@@ -324,7 +301,6 @@ describe('AssessmentFormComponent (PRD rules)', () => {
       });
       fixture.componentRef.setInput('prefill', { ...visit, ...over });
       fixture.componentRef.setInput('editable', false);
-      fixture.componentRef.setInput('showActions', showActions);
       fixture.detectChanges();
       cmp = fixture.componentInstance;
       return fixture.nativeElement as HTMLElement;
@@ -339,19 +315,12 @@ describe('AssessmentFormComponent (PRD rules)', () => {
       expect(f().disabled).toBeTrue();
     });
 
-    it('has no Save draft / Submit / Cancel buttons', () => {
+    it('has no buttons of its own: Save draft / Submit / Cancel live on the page', () => {
       const el = open();
       const labels = [...el.querySelectorAll('button')].map((b) => b.textContent?.trim());
       expect(labels).not.toContain('Save draft');
       expect(labels).not.toContain('Submit');
       expect(labels).not.toContain('Cancel');
-    });
-
-    it('shows the action buttons again when asked to (the current assessment)', () => {
-      const el = open({}, true);
-      expect([...el.querySelectorAll('button')].map((b) => b.textContent?.trim())).toContain(
-        'Save draft',
-      );
     });
 
     it('a visit where the CXR quality was not adequate shows only the remarks', () => {

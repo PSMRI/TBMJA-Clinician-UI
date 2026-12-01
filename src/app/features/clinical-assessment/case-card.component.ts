@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { CaseCardItem, NO_PHONE } from '../../core/models/case.model';
 import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
 import { ChipTone, StatusChipComponent } from '../../shared/components/status-chip.component';
+import { MaskNamePipe, MaskPhonePipe } from '../../shared/pipes/mask.pipes';
 
 interface Chip {
   text: string;
@@ -14,7 +15,14 @@ interface Chip {
 @Component({
   selector: 'app-case-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, DatePipe, StatusChipComponent, ZardButtonComponent],
+  imports: [
+    RouterLink,
+    DatePipe,
+    StatusChipComponent,
+    ZardButtonComponent,
+    MaskNamePipe,
+    MaskPhonePipe,
+  ],
   template: `
     <article class="rounded-lg border bg-card shadow-sm transition-shadow hover:shadow-md">
       <a
@@ -24,7 +32,7 @@ interface Chip {
       >
         <div class="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <p class="text-base font-semibold leading-tight">{{ item().name }}</p>
+            <p class="text-base font-semibold leading-tight">{{ item().name | maskName }}</p>
             <p class="text-sm text-muted-foreground">{{ ageGender() }}</p>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
@@ -47,7 +55,9 @@ interface Chip {
                       : 'In review'
                 }}
                 @if (r.lockedUntil) {
-                  <span class="font-normal"> · until {{ r.lockedUntil | date: 'shortTime' }}</span>
+                  <span class="font-normal">
+                    · until {{ r.lockedUntil | date: 'dd MMM, h:mm a' }}</span
+                  >
                 }
               </span>
             }
@@ -70,13 +80,13 @@ interface Chip {
               <dt class="mr-1 inline text-muted-foreground">
                 {{ item().guardianRelation || 'Guardian' }}:
               </dt>
-              <dd class="inline">{{ item().guardianName }}</dd>
+              <dd class="inline">{{ item().guardianName | maskName }}</dd>
             </div>
           }
           @if (showPhone()) {
             <div>
               <dt class="mr-1 inline text-muted-foreground">Phone:</dt>
-              <dd class="inline">{{ item().phone }}</dd>
+              <dd class="inline">{{ item().phone | maskPhone }}</dd>
             </div>
           }
           @if (area()) {
@@ -116,7 +126,7 @@ interface Chip {
             zSize="sm"
             [zLoading]="marking()"
             [zDisabled]="marking()"
-            [attr.aria-label]="'Mark ' + item().name + ' as in review'"
+            [attr.aria-label]="'Mark ' + (item().name | maskName) + ' as in review'"
             (click)="markInReview.emit(item().id)"
           >
             Mark in review

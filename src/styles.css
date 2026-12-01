@@ -38,3 +38,11 @@ button:not(:disabled),
 summary {
   cursor: pointer;
 }
+
+/* Disabled / read-only controls keep the normal arrow: the shared components ask for the "not allowed"
+   (circle-slash) cursor, which looks like a block sign. Nothing to click is signalled by the greyed look. */
+:is(:disabled, [disabled], [aria-disabled='true'], [data-disabled], .cursor-not-allowed),
+:is(:disabled, [disabled], [aria-disabled='true'], [data-disabled], .cursor-not-allowed) *,
+.peer:disabled ~ * {
+  cursor: default !important;
+}

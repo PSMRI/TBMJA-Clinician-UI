@@ -1,8 +1,11 @@
 import {
   Advice,
   ApiAssessmentDraft,
+  ImageAnnotation,
   AssessmentPayload,
+  CxrAnnotationRequest,
   AssessmentRecord,
+  ImageMarks,
   Outcome,
 } from '../../core/models/case.model';
 
@@ -33,6 +36,8 @@ export const outcomeFromApi = (v: string | undefined): Outcome | null =>
 
 /** Request body of both the draft and the submit call; which keys are present depends on the case below. */
 export interface AssessmentBody {
+  /** The visit the assessment belongs to; the API requires it on submit. */
+  visitCode: number;
   /** yyyy-mm-dd */
   assessmentDate: string;
   cxrQualityAdequate?: boolean;
@@ -42,6 +47,11 @@ export interface AssessmentBody {
   advice?: string[];
   otherInvestigationDetails?: string;
   remarks?: string;
+  /**
+   * The marks of every image the doctor changed, each replacing that image's stored marks (an image
+   * with every mark removed is sent with an empty list). Absent when no marks changed.
+   */
+  cxrAnnotations?: CxrAnnotationRequest[];
 }
 
 /** Chips and free text become the API's single interpretation string. */
@@ -60,8 +70,30 @@ export function interpretationText(
  *  - any other outcome        -> interpretation, notes, outcome, remarks
  * The same builder serves drafts (whatever is filled in so far) and the final submit.
  */
-export function toAssessmentBody(p: AssessmentPayload): AssessmentBody {
-  const body: AssessmentBody = { assessmentDate: p.assessmentDate };
+export function toAssessmentBody(
+  p: AssessmentPayload,
+  visitCode: number,
+  marks: ImageMarks[] = [],
+): AssessmentBody {
+  const body = assessmentFields(p, visitCode);
+  if (marks.length) {
+    body.cxrAnnotations = marks.map((m) => ({
+      imageID: m.documentID,
+      dicom: null,
+      note: null,
+      annotations: m.annotations.map(({ id, tool, comment, shape }) => ({
+        id,
+        tool,
+        comment,
+        shape,
+      })),
+    }));
+  }
+  return body;
+}
+
+function assessmentFields(p: AssessmentPayload, visitCode: number): AssessmentBody {
+  const body: AssessmentBody = { visitCode, assessmentDate: p.assessmentDate };
   const remarks = p.remarks.trim();
 
   if (p.cxrQualityAdequate === false) {
@@ -143,6 +175,25 @@ const SPECIALISTS: Record<string, string> = {
 };
 
 /** A submitted assessment -> a row of "previous visits". */
+/** The stored marks of an assessment, per image (documentID). */
+export function assessmentMarks(
+  a: ApiAssessmentDraft | undefined,
+): Record<number, ImageAnnotation[]> {
+  return Object.fromEntries(
+    (a?.cxrAnnotations ?? []).map((c) => [
+      c.imageID,
+      (c.annotations ?? []).map((m) => ({
+        id: m.id,
+        tool: m.tool,
+        comment: m.comment ?? '',
+        author: m.author ?? '',
+        updatedAt: m.updatedAt ?? '',
+        shape: m.shape,
+      })),
+    ]),
+  );
+}
+
 export function assessmentToRecord(a: ApiAssessmentDraft): AssessmentRecord {
   return {
     ...assessmentToPayload(a),

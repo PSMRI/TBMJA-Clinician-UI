@@ -7,6 +7,7 @@ import {
   getWebWorkerManager,
   imageLoader,
   init as coreInit,
+  metaData,
   type Types,
 } from '@cornerstonejs/core';
 import { internal as loaderInternal, wadors, wadouri } from '@cornerstonejs/dicom-image-loader';
@@ -22,6 +23,37 @@ import {
 import { DEFAULT_PRIMARY_TOOL, ViewerToolDef, enabledTools } from './viewer-tools';
 
 let nextId = 0;
+
+/** True for a signed storage link (AWS S3 `X-Amz-Signature=` / Azure `sig=`): no extra auth header may be added. */
+export function isPresignedUrl(url: string | undefined): boolean {
+  return /[?&](x-amz-signature|x-amz-credential|sig)=/i.test(url ?? '');
+}
+
+/** Local (PNG / JPEG) images by id; the viewport asks the metadata provider about them like any image. */
+const localImages = new Map<string, { gray: boolean; rows: number; columns: number }>();
+
+/**
+ * A plain image has no DICOM header, but the stack viewport insists on a modality (and a pixel module
+ * that says RGB for a colour image). Without this it cannot build the image and shows nothing.
+ */
+function localImageMetadata(type: string, imageId: string): unknown {
+  const info = localImages.get(imageId);
+  if (!info) return undefined;
+  if (type === 'generalSeriesModule') return { modality: 'OT' };
+  if (type === 'imagePixelModule') {
+    return {
+      samplesPerPixel: info.gray ? 1 : 3,
+      photometricInterpretation: info.gray ? 'MONOCHROME2' : 'RGB',
+      rows: info.rows,
+      columns: info.columns,
+      bitsAllocated: 8,
+      bitsStored: 8,
+      highBit: 7,
+      pixelRepresentation: 0,
+    };
+  }
+  return undefined;
+}
 
 /**
  * Some archives contain files whose embedded window (WindowCenter/Width) doesn't
@@ -67,6 +99,16 @@ function describeLoadError(e: unknown): string {
     (e as { error?: unknown; message?: unknown } | null)?.error ??
     (e as { message?: unknown } | null)?.message;
   return typeof msg === 'string' ? msg : 'Unknown DICOM load error';
+}
+
+/**
+ * The image loads in the browser but its host does not allow this site to read the pixels (missing
+ * CORS headers, e.g. on the storage bucket), so it can be shown but not marked up.
+ */
+export class ImageBlockedError extends Error {
+  constructor() {
+    super('The image host does not allow this site to read it (CORS).');
+  }
 }
 
 /** A drawn mark, as the viewer library stores it (round-tripped verbatim for persistence). */
@@ -118,6 +160,7 @@ export class CornerstoneEngine {
   init(): Promise<void> {
     this.ready ??= (async () => {
       await coreInit();
+      metaData.addProvider(localImageMetadata, 10_000);
       this.initDicomLoader();
       toolsInit();
       for (const t of enabledTools()) this.register(t);
@@ -131,7 +174,10 @@ export class CornerstoneEngine {
    */
   private initDicomLoader(): void {
     loaderInternal.setOptions({
-      beforeSend: (xhr: XMLHttpRequest) => {
+      beforeSend: (xhr: XMLHttpRequest, imageId?: string) => {
+        // A pre-signed link (S3) already carries its authorisation in the query string; adding our
+        // own Authorization header makes S3 reject the request ("only one auth mechanism allowed").
+        if (isPresignedUrl(imageId)) return;
         const token = this.auth.token;
         if (token) xhr.setRequestHeader('Authorization', token);
       },
@@ -145,8 +191,72 @@ export class CornerstoneEngine {
     );
   }
 
-  /** Renders `dicomUrl` (any WADO-URI reachable file) into `element`. */
-  async mount(element: HTMLDivElement, dicomUrl: string): Promise<ViewerHandle> {
+  /**
+   * Decodes a PNG / JPEG into a local Cornerstone image (grayscale when every pixel is gray, so window /
+   * invert behave like on a DICOM; RGB otherwise). Pixel spacing is 1, so marks live in image pixels -
+   * the same `shape` structure as on a DICOM. The browser must be allowed to read the file (CORS).
+   */
+  private async cacheWebImage(url: string): Promise<string> {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = url;
+    await img.decode().catch(async () => {
+      // Does it load at all without the CORS check? Then the host is blocking us, not the file broken.
+      const plain = new Image();
+      plain.src = url;
+      const shows = await plain.decode().then(
+        () => true,
+        () => false,
+      );
+      throw shows ? new ImageBlockedError() : new Error('The image could not be loaded.');
+    });
+    const width = img.naturalWidth;
+    const height = img.naturalHeight;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+    ctx.drawImage(img, 0, 0);
+    const rgba = ctx.getImageData(0, 0, width, height).data;
+    const pixels = width * height;
+    let gray = true;
+    for (let i = 0; i < pixels && gray; i++) {
+      gray = rgba[i * 4] === rgba[i * 4 + 1] && rgba[i * 4 + 1] === rgba[i * 4 + 2];
+    }
+    const scalarData = new Uint8Array(gray ? pixels : pixels * 3);
+    for (let i = 0; i < pixels; i++) {
+      if (gray) scalarData[i] = rgba[i * 4];
+      else {
+        scalarData[i * 3] = rgba[i * 4];
+        scalarData[i * 3 + 1] = rgba[i * 4 + 1];
+        scalarData[i * 3 + 2] = rgba[i * 4 + 2];
+      }
+    }
+    const imageId = `local:web-image-${++nextId}`;
+    localImages.set(imageId, { gray, rows: height, columns: width });
+    const image = imageLoader.createAndCacheLocalImage(imageId, {
+      scalarData,
+      dimensions: [width, height],
+      spacing: [1, 1],
+      origin: [0, 0, 0],
+      frameOfReferenceUID: `web-image-frame-${nextId}`,
+    });
+    // The helper leaves the window at 0 / 0 (which renders black) and counts an RGB pixel as one component.
+    image.windowCenter = (image.minPixelValue + image.maxPixelValue) / 2;
+    image.windowWidth = Math.max(1, image.maxPixelValue - image.minPixelValue);
+    if (!gray) image.numberOfComponents = 3;
+    return imageId;
+  }
+
+  /**
+   * Renders `url` into `element`: a DICOM file (any WADO-URI reachable one) or, with `kind: 'image'`,
+   * a PNG / JPEG.
+   */
+  async mount(
+    element: HTMLDivElement,
+    url: string,
+    kind: 'dicom' | 'image' = 'dicom',
+  ): Promise<ViewerHandle> {
     await this.init();
 
     const id = ++nextId;
@@ -221,13 +331,23 @@ export class CornerstoneEngine {
     try {
       // Load first: Cornerstone reports bad files as plain-object rejections that
       // otherwise escape setStack() and reach the global handler (blank page).
-      const imageId = `wadouri:${dicomUrl}`;
-      await imageLoader.loadAndCacheImage(imageId).catch((e: unknown) => {
-        throw new Error(describeLoadError(e));
-      });
+      const imageId = kind === 'image' ? await this.cacheWebImage(url) : `wadouri:${url}`;
+      if (kind === 'dicom') {
+        // The library also rejects its own cached promise; unhandled, that reaches the app's global
+        // error page. The failure is reported below, so swallow this second copy.
+        cache.getImageLoadObject(imageId)?.promise.catch(() => undefined);
+        await imageLoader.loadAndCacheImage(imageId).catch((e: unknown) => {
+          throw new Error(describeLoadError(e));
+        });
+      }
       await viewport.setStack([imageId]);
       const image = cache.getImage(imageId);
-      if (image) initialVoi = fallbackVoiRange(image);
+      if (image && kind === 'image') {
+        // A plain image has no window of its own: show its full range.
+        if (!image.color) initialVoi = { lower: image.minPixelValue, upper: image.maxPixelValue };
+      } else if (image) {
+        initialVoi = fallbackVoiRange(image);
+      }
       applyInitialVoi();
       viewport.render();
     } catch (err) {

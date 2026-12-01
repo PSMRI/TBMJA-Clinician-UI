@@ -5,9 +5,10 @@ import {
   interpretationText,
   isCompleted,
   outcomeFromApi,
-  toAssessmentBody,
+  toAssessmentBody as buildBody,
 } from './assessment-api.mapper';
 
+const VISIT = 9050471001;
 const base: AssessmentPayload = {
   assessmentDate: '2026-11-27',
   cxrQualityAdequate: true,
@@ -19,6 +20,8 @@ const base: AssessmentPayload = {
   otherInvestigationDetails: '',
   remarks: '',
 };
+
+const toAssessmentBody = (x: AssessmentPayload) => buildBody(x, VISIT);
 const p = (over: Partial<AssessmentPayload>): AssessmentPayload => ({ ...base, ...over });
 
 describe('toAssessmentBody - the three documented shapes', () => {
@@ -33,6 +36,7 @@ describe('toAssessmentBody - the three documented shapes', () => {
         }),
       ),
     ).toEqual({
+      visitCode: VISIT,
       assessmentDate: '2026-11-27',
       cxrQualityAdequate: true,
       cxrInterpretation: 'Right upper zone opacity, suggestive of TB',
@@ -54,6 +58,7 @@ describe('toAssessmentBody - the three documented shapes', () => {
       }),
     );
     expect(body).toEqual({
+      visitCode: VISIT,
       assessmentDate: '2026-11-27',
       cxrQualityAdequate: true,
       cxrInterpretation: 'Hazy shadow, not clear',
@@ -86,6 +91,7 @@ describe('toAssessmentBody - the three documented shapes', () => {
         }),
       ),
     ).toEqual({
+      visitCode: VISIT,
       assessmentDate: '2026-11-27',
       cxrQualityAdequate: false,
       remarks: 'Image blurred',
@@ -104,6 +110,7 @@ describe('toAssessmentBody - the three documented shapes', () => {
 describe('toAssessmentBody - drafts (whatever is filled in so far)', () => {
   it('sends just the date and quality when nothing else is typed', () => {
     expect(toAssessmentBody(p({}))).toEqual({
+      visitCode: VISIT,
       assessmentDate: '2026-11-27',
       cxrQualityAdequate: true,
     });
@@ -115,6 +122,7 @@ describe('toAssessmentBody - drafts (whatever is filled in so far)', () => {
         p({ interpretationText: 'Right upper zone opacity', notes: 'Cough for 3 weeks' }),
       ),
     ).toEqual({
+      visitCode: VISIT,
       assessmentDate: '2026-11-27',
       cxrQualityAdequate: true,
       cxrInterpretation: 'Right upper zone opacity',
@@ -129,6 +137,7 @@ describe('toAssessmentBody - drafts (whatever is filled in so far)', () => {
   it('trims text and drops blank values', () => {
     const b = toAssessmentBody(p({ notes: '   ', remarks: '  ', interpretationText: ' x ' }));
     expect(b).toEqual({
+      visitCode: VISIT,
       assessmentDate: '2026-11-27',
       cxrQualityAdequate: true,
       cxrInterpretation: 'x',

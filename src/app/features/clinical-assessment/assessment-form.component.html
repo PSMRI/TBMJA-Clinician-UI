@@ -95,6 +95,7 @@
           class="w-full"
           formControlName="outcome"
           zPlaceholder="Select outcome"
+          [zDisabled]="!editable() || form.controls.outcome.disabled"
           [attr.aria-invalid]="!!err('outcome')"
         >
           @for (o of outcomes; track o.value) {
@@ -156,38 +157,4 @@
       }
     </z-form-field>
   </fieldset>
-
-  @if (showActions()) {
-    <div class="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-      <!-- Draft status: why the last save failed / saving / saved, or "Unsaved changes" after further edits -->
-      <p class="min-h-5 text-xs" role="status" aria-live="polite">
-        @if (draftStatus().state === 'saving') {
-          <span class="text-muted-foreground">Saving draft…</span>
-        } @else if (draftStatus().state === 'error') {
-          <span class="text-destructive">Draft not saved: {{ draftError() }}</span>
-        } @else if (unsaved()) {
-          <span class="text-muted-foreground">Unsaved changes</span>
-        } @else if (draftStatus().state === 'saved') {
-          <span class="text-muted-foreground">Draft saved</span>
-        }
-      </p>
-      <div class="flex flex-wrap gap-2">
-        <button type="button" z-button zType="outline" [zDisabled]="saving()" (click)="cancel()">
-          Cancel
-        </button>
-        <button
-          type="button"
-          z-button
-          zType="outline"
-          [zDisabled]="!editable() || saving() || draftStatus().state === 'saving'"
-          (click)="onSaveDraft()"
-        >
-          Save draft
-        </button>
-        <button type="submit" z-button [zDisabled]="!editable() || saving()">
-          {{ saving() ? 'Submitting…' : 'Submit' }}
-        </button>
-      </div>
-    </div>
-  }
 </form>

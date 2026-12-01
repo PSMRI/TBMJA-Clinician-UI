@@ -152,14 +152,14 @@ describe('CasesService.counts', () => {
       status: string;
     }
 
-    it('combines /beneficiary and /assessments (draft + draftEditable) with what the list handed over', () => {
+    it('combines /beneficiary and /assessments (draft) and takes draftEditable from /beneficiary, with what the list handed over', () => {
       let got: Got | undefined;
       service
         .get('54', { status: 'PENDING_INITIAL', listedOn: '2026-11-26T17:19:41' })
         .subscribe((c) => (got = c as unknown as Got));
       http
         .expectOne(`${base}/beneficiary`)
-        .flush({ success: true, message: 'Success', data: detail });
+        .flush({ success: true, message: 'Success', data: { ...detail, draftEditable: true } });
       const a = http.expectOne(`${base}/assessments`);
       expect(a.request.method).toBe('GET');
       a.flush({ success: true, message: 'Success', data: saved });
@@ -173,7 +173,28 @@ describe('CasesService.counts', () => {
       expect(got!.draft!.notes).toBe('Cough for 3 weeks');
     });
 
-    it('the assessments call is silent; when it fails the lock from the list decides editing', () => {
+    it('beneficiary carries no visitCode by default; assessments waits for it and uses the visitCode it returns', () => {
+      service.get('54').subscribe();
+      const first = http.expectOne((r) => r.url === `${base}/beneficiary`);
+      expect(first.request.params.has('visitCode')).toBeFalse();
+      http.expectNone((r) => r.url === `${base}/assessments`); // not before the beneficiary resolves
+      first.flush({ success: true, message: 'ok', data: { ...detail, visitCode: 9050471001 } });
+      const ass = http.expectOne((r) => r.url === `${base}/assessments`);
+      expect(ass.request.params.get('visitCode')).toBe('9050471001');
+      ass.flush({ success: true, message: 'ok', data: [] });
+    });
+
+    it('a picked visit goes to both calls', () => {
+      service.get('54', {}, 111).subscribe();
+      const ben = http.expectOne((r) => r.url === `${base}/beneficiary`);
+      expect(ben.request.params.get('visitCode')).toBe('111');
+      ben.flush({ success: true, message: 'ok', data: { ...detail, visitCode: 111 } });
+      const ass = http.expectOne((r) => r.url === `${base}/assessments`);
+      expect(ass.request.params.get('visitCode')).toBe('111');
+      ass.flush({ success: true, message: 'ok', data: [] });
+    });
+
+    it('the assessments call is silent; when it fails the page still opens, editable as the beneficiary call says', () => {
       let got: Got | undefined;
       service
         .get('54', {
@@ -183,7 +204,7 @@ describe('CasesService.counts', () => {
         .subscribe((c) => (got = c as unknown as Got));
       http
         .expectOne(`${base}/beneficiary`)
-        .flush({ success: true, message: 'Success', data: detail });
+        .flush({ success: true, message: 'Success', data: { ...detail, draftEditable: true } });
       const a = http.expectOne(`${base}/assessments`);
       expect(a.request.headers.has('X-Skip-Error-Dialog')).toBeTrue();
       a.flush('', { status: 404, statusText: 'Not Found' });
@@ -191,7 +212,7 @@ describe('CasesService.counts', () => {
       expect(got!.draft).toBeUndefined();
     });
 
-    it('is read-only when nobody has the case in review and there is no answer from the server', () => {
+    it('is read-only when the beneficiary response has no draftEditable', () => {
       let got: Got | undefined;
       service
         .get('54', { status: 'PENDING_INITIAL' })
@@ -212,8 +233,85 @@ describe('CasesService.counts', () => {
           { success: false, message: 'Case not found.' },
           { status: 404, statusText: 'Not Found' },
         );
-      expect(http.match(`${base}/assessments`)[0].cancelled).toBeTrue();
+      http.expectNone(`${base}/assessments`); // never asked: it needs the beneficiary's visitCode
       expect(error).toBeTruthy();
+    });
+  });
+
+  describe('documentLink', () => {
+    it('GETs case/{caseID}/documents/{documentID} silently and unwraps the link', () => {
+      let got: unknown;
+      service.documentLink('7', 132).subscribe((r) => (got = r));
+      const req = http.expectOne(
+        `${environment.apiBaseUrl}clinicalAssessment/case/7/documents/132`,
+      );
+      expect(req.request.method).toBe('GET');
+      expect(req.request.headers.has('X-Skip-Error-Dialog')).toBeTrue();
+      const data = { documentID: 132, downloadUrl: 'https://s3/x.png', expiresInSeconds: 300 };
+      req.flush({ success: true, message: 'Success', data });
+      expect(got).toEqual(data);
+    });
+  });
+
+  describe('the marks travel inside the assessment draft / submit body as cxrAnnotations', () => {
+    const draftUrl = `${environment.apiBaseUrl}clinicalAssessment/case/7/assessment/draft`;
+    const submitUrl = `${environment.apiBaseUrl}clinicalAssessment/case/7/assessment/submit`;
+    const form: AssessmentPayload = {
+      assessmentDate: '2026-11-27',
+      cxrQualityAdequate: true,
+      interpretationOptions: [],
+      interpretationText: '',
+      notes: '',
+      outcome: null,
+      advice: [],
+      otherInvestigationDetails: '',
+      remarks: '',
+    };
+    const mark = {
+      id: 'm1',
+      tool: 'RectangleROI',
+      comment: 'opacity',
+      author: 'Dr X',
+      updatedAt: '2026-12-01T10:00:00Z',
+      shape: { data: {} },
+    };
+    const images = [
+      { documentID: 132, documentType: 'XRAY_CHEST', format: 'PNG' as const, annotations: [mark] },
+      { documentID: 140, documentType: 'XRAY_CHEST', format: 'DICOM' as const, annotations: [] },
+    ];
+
+    it('draft: one entry per changed image - imageID, dicom / note null, and id / tool / comment / shape of each mark', () => {
+      service.saveDraft('7', form, 9050471001, images).subscribe();
+      const req = http.expectOne(draftUrl);
+      expect(req.request.body.visitCode).toBe(9050471001);
+      expect(req.request.body.cxrAnnotations).toEqual([
+        {
+          imageID: 132,
+          dicom: null,
+          note: null,
+          annotations: [
+            { id: 'm1', tool: 'RectangleROI', comment: 'opacity', shape: { data: {} } },
+          ],
+        },
+        { imageID: 140, dicom: null, note: null, annotations: [] },
+      ]);
+      req.flush({ success: true, message: 'ok', data: null });
+    });
+
+    it('submit carries them the same way', () => {
+      service.submitAssessment('7', form, 9050471001, images).subscribe();
+      const req = http.expectOne(submitUrl);
+      expect(req.request.body.cxrAnnotations.map((c: { imageID: number }) => c.imageID)).toEqual([
+        132, 140,
+      ]);
+      req.flush({ success: true, message: 'ok', data: { caseID: 7 } });
+    });
+
+    it('without changed marks the body has no cxrAnnotations', () => {
+      service.saveDraft('7', form, 9050471001).subscribe();
+      const req = http.expectOne(draftUrl);
+      expect('cxrAnnotations' in req.request.body).toBeFalse();
+      req.flush({ success: true, message: 'ok', data: null });
     });
   });
 
@@ -253,10 +351,11 @@ describe('CasesService.counts', () => {
     };
 
     it('saveDraft POSTs the draft body (the documented sample) and is silent on failure', () => {
-      service.saveDraft('54', form).subscribe();
+      service.saveDraft('54', form, 9050471001).subscribe();
       const req = http.expectOne(draftUrl);
       expect(req.request.method).toBe('POST');
       expect(req.request.body).toEqual({
+        visitCode: 9050471001,
         assessmentDate: '2026-11-27',
         cxrQualityAdequate: true,
         cxrInterpretation: 'Right upper zone opacity',
@@ -268,7 +367,7 @@ describe('CasesService.counts', () => {
 
     it('saveDraft fails on a business error so the form can say why', () => {
       let error: Error | undefined;
-      service.saveDraft('54', form).subscribe({ error: (e) => (error = e) });
+      service.saveDraft('54', form, 9050471001).subscribe({ error: (e) => (error = e) });
       http.expectOne(draftUrl).flush({ statusCode: 4000, message: 'Case already submitted' });
       expect(error?.message).toBe('Case already submitted');
     });
@@ -276,19 +375,24 @@ describe('CasesService.counts', () => {
     it('submitAssessment POSTs the submit body and returns the result with the server message', () => {
       let got: unknown;
       service
-        .submitAssessment('54', {
-          ...form,
-          interpretationText: 'Hazy shadow, not clear',
-          notes: 'Symptoms present but X-ray not conclusive',
-          outcome: 'inconclusive',
-          advice: ['naat', 'other'],
-          otherInvestigationDetails: 'CBC and ESR',
-        })
+        .submitAssessment(
+          '54',
+          {
+            ...form,
+            interpretationText: 'Hazy shadow, not clear',
+            notes: 'Symptoms present but X-ray not conclusive',
+            outcome: 'inconclusive',
+            advice: ['naat', 'other'],
+            otherInvestigationDetails: 'CBC and ESR',
+          },
+          9050471001,
+        )
         .subscribe((r) => (got = r));
       const req = http.expectOne(submitUrl);
       expect(req.request.method).toBe('POST');
       expect(req.request.headers.has('X-Skip-Error-Dialog')).toBeFalse(); // failures DO pop up
       expect(req.request.body).toEqual({
+        visitCode: 9050471001,
         assessmentDate: '2026-11-27',
         cxrQualityAdequate: true,
         cxrInterpretation: 'Hazy shadow, not clear',
@@ -320,10 +424,15 @@ describe('CasesService.counts', () => {
 
     it('submitAssessment sends only remarks when the CXR quality is not adequate', () => {
       service
-        .submitAssessment('54', { ...form, cxrQualityAdequate: false, remarks: 'Image blurred' })
+        .submitAssessment(
+          '54',
+          { ...form, cxrQualityAdequate: false, remarks: 'Image blurred' },
+          9050471001,
+        )
         .subscribe();
       const req = http.expectOne(submitUrl);
       expect(req.request.body).toEqual({
+        visitCode: 9050471001,
         assessmentDate: '2026-11-27',
         cxrQualityAdequate: false,
         remarks: 'Image blurred',

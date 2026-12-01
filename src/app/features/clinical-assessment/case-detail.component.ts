@@ -16,17 +16,22 @@ import { toast } from 'ngx-sonner';
 import {
   AssessmentPayload,
   Case,
+  DocumentAnnotations,
   ImageAnnotation,
+  ImageMarks,
   NO_PHONE,
   OUTCOME_LABELS,
+  VisitOption,
 } from '../../core/models/case.model';
 import { HasUnsavedChanges } from '../../core/guards/unsaved-changes.guard';
 import { AuthService } from '../../core/services/auth.service';
 import { ConfirmationService } from '../../core/services/confirmation.service';
+import { MaskNamePipe, MaskPhonePipe, maskName } from '../../shared/pipes/mask.pipes';
 import { CollapsibleSectionComponent } from '../../shared/components/collapsible-section.component';
 import { AssessmentFormComponent } from './assessment-form.component';
 import { describeResult, isCompleted } from './assessment-api.mapper';
 import { DraftStatus } from './draft-status';
+import { annotationsFingerprint } from './document-format';
 import { ListingContext } from './beneficiary-detail.mapper';
 import { CasesService } from './cases.service';
 import { SECTIONS, Section, sectionOf } from './sections';
@@ -40,9 +45,6 @@ import { ZardSelectImports } from 'Common-UI/v2/ui/select';
  * Beneficiary screen (PRD): three collapsible sections - Clinical Summary,
  * Diagnostics & CXR viewer, Clinical Assessment Form. Everything above the form is read-only.
  */
-/** Value of the visit dropdown's "current assessment" entry. */
-const CURRENT_VISIT = 'current';
-
 const shortDate = (iso: string): string =>
   new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 
@@ -51,6 +53,8 @@ const shortDate = (iso: string): string =>
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     DatePipe,
+    MaskNamePipe,
+    MaskPhonePipe,
     RouterLink,
     CollapsibleSectionComponent,
     ClinicalSummaryComponent,
@@ -73,42 +77,33 @@ export class CaseDetailComponent implements HasUnsavedChanges {
   private readonly confirmation = inject(ConfirmationService);
   private readonly router = inject(Router);
   protected readonly auth = inject(AuthService);
-  private readonly form = viewChild(AssessmentFormComponent);
+  protected readonly form = viewChild(AssessmentFormComponent);
 
   protected readonly c = signal<Case | null>(null);
   protected readonly loadFailed = signal(false);
   protected readonly saving = signal(false);
   protected readonly reviewing = signal(false);
 
-  /** Which visit the Clinical Assessment Form shows: the editable current one, or a submitted one by id. */
-  protected readonly selectedVisit = signal<string>(CURRENT_VISIT);
-  /** Submitted visits (oldest first) plus, for an open case, the current assessment. */
-  protected readonly visitOptions = computed(() => {
-    const c = this.c();
-    if (!c) return [];
-    const past = c.assessments.map((a, i) => {
-      const outcome = a.outcome ? OUTCOME_LABELS[a.outcome] : '';
-      const date = shortDate(a.submittedAt || a.assessmentDate);
-      return {
-        value: a.id,
-        label: `Visit ${a.visitNo ?? i + 1} · ${date}${outcome ? ' · ' + outcome : ''}`,
-      };
-    });
-    const current =
-      c.status === 'pending'
-        ? [
-            {
-              value: CURRENT_VISIT,
-              label: `Visit ${c.assessments.length + 1} · ${c.hasDraft ? 'draft in progress' : 'new assessment'}`,
-            },
-          ]
-        : [];
-    return [...past, ...current];
-  });
-  /** The submitted visit being viewed (read-only), if one is selected. */
-  protected readonly viewedVisit = computed(
-    () => this.c()?.assessments.find((a) => a.id === this.selectedVisit()) ?? null,
+  /** Every visit of the beneficiary, newest first. Kept from the first (unfiltered) load. */
+  private readonly visits = signal<VisitOption[]>([]);
+  /** The visit the doctor picked; null until they pick one, so the first calls carry no visitCode. */
+  private readonly pickedVisit = signal<number | null>(null);
+  protected readonly switchingVisit = signal(false);
+  /** Visit dropdown entries: "Visit (29 Nov 2026)". */
+  protected readonly visitOptions = computed(() =>
+    this.visits().map((v) => ({
+      value: v.visitCode === null ? `no-code-${v.visitDate}` : String(v.visitCode),
+      label: `Visit (${shortDate(v.visitDate)})`,
+      // Without a visitCode the visit cannot be requested, so it is listed but not selectable.
+      disabled: v.visitCode === null,
+    })),
   );
+  /** The visit code stored for the page: the picked one, else the latest the API answered for. */
+  protected readonly selectedVisitCode = computed(
+    () => this.pickedVisit() ?? this.c()?.visitCode ?? null,
+  );
+  /** A completed case shows its latest submitted assessment, read-only. */
+  protected readonly submittedAssessment = computed(() => this.c()?.assessments.at(-1) ?? null);
   /** Which message the assessment section shows: editable / needs-review / locked-other. */
   protected readonly lockState = computed(() => {
     const c = this.c();
@@ -116,13 +111,54 @@ export class CaseDetailComponent implements HasUnsavedChanges {
     if (c.draftEditable) return 'editable' as const;
     return c.lock && !c.lock.mine ? ('locked-other' as const) : ('needs-review' as const);
   });
-  /** State of the background draft save, shown under the form. */
+  /** State of the background draft save, shown in the page's action bar. */
   protected readonly draftStatus = signal<DraftStatus>({ state: 'idle' });
+  protected readonly draftError = computed(() => {
+    const d = this.draftStatus();
+    return d.state === 'error' ? d.message : '';
+  });
   private draftSub: Subscription | null = null;
   private submittedOk = false;
-  protected readonly savingAnnotations = signal(false);
-  /** The viewer has marks / comments that are not saved yet. */
-  protected readonly annotationsDirty = signal(false);
+  /** Marks per document as last stored (by Save draft / Submit in this session). */
+  private readonly savedMarks = signal<Record<number, ImageAnnotation[]>>({});
+  /** Marks per document the doctor has touched since the page opened. */
+  private readonly workMarks = signal<Record<number, DocumentAnnotations>>({});
+  /** Bumped to make the viewers redraw from the stored marks (Cancel, visit switch). */
+  protected readonly marksReset = signal(0);
+  /** What the viewers show: the stored marks, overridden by the unsaved edits. */
+  protected readonly marksByDoc = computed(() => {
+    const shown = { ...this.savedMarks() };
+    for (const w of Object.values(this.workMarks())) shown[w.documentID] = w.annotations;
+    return shown;
+  });
+  /** Images whose marks differ from what was last stored. */
+  private readonly changedMarks = computed(() => {
+    const saved = this.savedMarks();
+    return Object.values(this.workMarks()).filter(
+      (w) =>
+        annotationsFingerprint(w.annotations) !== annotationsFingerprint(saved[w.documentID] ?? []),
+    );
+  });
+  protected readonly annotationsDirty = computed(() => this.changedMarks().length > 0);
+  /**
+   * Every image's marks, stored and edited alike. The backend replaces the whole set with what a
+   * draft / submit carries, so images the doctor did not touch must be sent again or they are lost.
+   * An image with no marks is only listed when it had some stored (to clear them).
+   */
+  private readonly marksToSend = computed<ImageMarks[]>(() => {
+    const saved = this.savedMarks();
+    const all = new Map<number, ImageAnnotation[]>(
+      Object.entries(saved).map(([id, list]) => [Number(id), list]),
+    );
+    for (const w of Object.values(this.workMarks())) all.set(w.documentID, w.annotations);
+    return [...all]
+      .filter(([id, list]) => list.length > 0 || (saved[id]?.length ?? 0) > 0)
+      .map(([documentID, annotations]) => ({ documentID, annotations }));
+  });
+  /** Edits not stored yet: the form's or the marks'. */
+  protected readonly hasUnsaved = computed(
+    () => !!this.form()?.unsaved() || this.annotationsDirty(),
+  );
 
   protected readonly summaryOpen = signal(true);
   protected readonly diagnosticsOpen = signal(true);
@@ -140,6 +176,12 @@ export class CaseDetailComponent implements HasUnsavedChanges {
     [this.c()?.village, this.c()?.areaType].filter(Boolean).join(' · '),
   );
   protected readonly showPhone = computed(() => !!this.c()?.phone && this.c()?.phone !== NO_PHONE);
+
+  /** Another doctor holds the review lock on this open case (then there is no entry button). */
+  protected readonly lockedByOther = computed(() => {
+    const c = this.c();
+    return c && c.status === 'pending' && c.lock && !c.lock.mine ? c.lock : null;
+  });
 
   /** Label of the entry button (PRD: Start Assessment / Continue Draft / Review New Evidence). */
   protected readonly action = computed(() => {
@@ -160,17 +202,44 @@ export class CaseDetailComponent implements HasUnsavedChanges {
 
   protected load(): void {
     this.loadFailed.set(false);
-    this.service.get(this.id(), this.listing).subscribe({
+    this.fetch(null);
+  }
+
+  /** Dropdown change: reload the beneficiary and its assessments for that visit. */
+  protected selectVisit(value: string): void {
+    const code = Number(value);
+    if (!Number.isFinite(code) || code === this.selectedVisitCode() || this.switchingVisit())
+      return;
+    if (!this.hasUnsavedChanges()) return this.fetch(code);
+    this.confirmation
+      .confirm(
+        'Switch visit?',
+        'You have unsaved changes in this assessment. They will be lost if you switch visits.',
+        { okText: 'Switch visit' },
+      )
+      .subscribe((yes) => {
+        if (yes) this.fetch(code);
+      });
+  }
+
+  /** `visitCode` null = the first load / retry: no visitCode is sent. */
+  private fetch(visitCode: number | null): void {
+    this.switchingVisit.set(visitCode !== null);
+    this.service.get(this.id(), this.listing, visitCode).subscribe({
       next: (c) => {
-        this.c.set(c);
-        // An open case starts on the editable current assessment; a completed one on its latest visit.
-        const last = c.assessments.at(-1);
-        this.selectedVisit.set(c.status === 'completed' && last ? last.id : CURRENT_VISIT);
+        // A visit-filtered answer may list only that visit; the dropdown keeps the full list.
+        if (visitCode === null) this.visits.set(c.visits);
+        this.pickedVisit.set(visitCode);
+        this.discardMarks(c.savedMarks);
+        this.draftStatus.set({ state: 'idle' });
+        this.c.set({ ...c, visits: this.visits() });
+        this.switchingVisit.set(false);
       },
       error: (e) => {
         // HTTP errors already got a popup; this also surfaces a response the mapping could not read.
         console.error('Could not load the beneficiary', e);
-        this.loadFailed.set(true);
+        this.switchingVisit.set(false);
+        if (!this.c()) this.loadFailed.set(true);
       },
     });
   }
@@ -180,7 +249,6 @@ export class CaseDetailComponent implements HasUnsavedChanges {
   }
 
   protected start(): void {
-    if (this.c()?.status === 'pending') this.selectedVisit.set(CURRENT_VISIT);
     this.formOpen.set(true);
     setTimeout(() =>
       document.getElementById('assessment')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
@@ -188,22 +256,20 @@ export class CaseDetailComponent implements HasUnsavedChanges {
   }
 
   protected closeForm(): void {
+    this.discardMarks();
     this.formOpen.set(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  protected saveAnnotations(annotations: ImageAnnotation[]): void {
-    const c = this.c();
-    if (!c) return;
-    this.savingAnnotations.set(true);
-    this.service.saveAnnotations(c.id, annotations).subscribe({
-      next: (saved) => {
-        this.savingAnnotations.set(false);
-        this.c.set({ ...c, annotations: saved });
-        toast.success('Annotations saved');
-      },
-      error: () => this.savingAnnotations.set(false), // the error popup already explains why
-    });
+  protected onMarks(doc: DocumentAnnotations): void {
+    this.workMarks.update((m) => ({ ...m, [doc.documentID]: doc }));
+  }
+
+  /** Back to the stored marks (`stored`: replace the stored ones, e.g. when another visit is loaded). */
+  private discardMarks(stored?: Record<number, ImageAnnotation[]>): void {
+    if (stored) this.savedMarks.set(stored);
+    this.workMarks.set({});
+    this.marksReset.update((n) => n + 1);
   }
 
   /**
@@ -212,11 +278,15 @@ export class CaseDetailComponent implements HasUnsavedChanges {
    */
   protected saveDraft(payload: AssessmentPayload): void {
     const c = this.c();
-    if (!c || this.saving() || this.submittedOk || !c.draftEditable) return;
+    const visitCode = this.selectedVisitCode();
+    if (!c || visitCode === null || this.saving() || this.submittedOk || !c.draftEditable) return;
     this.draftSub?.unsubscribe();
     this.draftStatus.set({ state: 'saving' });
-    this.draftSub = this.service.saveDraft(c.id, payload).subscribe({
+    // One Save draft stores everything: the assessment and the marks that changed (in the same body).
+    const sent = this.marksToSend();
+    this.draftSub = this.service.saveDraft(c.id, payload, visitCode, sent).subscribe({
       next: (res) => {
+        this.markStored(sent);
         this.form()?.markSaved();
         this.draftStatus.set({ state: 'saved', at: new Date() });
         if (!res.draftEditable) this.setEditable(false); // the backend says this doctor can no longer edit
@@ -227,6 +297,30 @@ export class CaseDetailComponent implements HasUnsavedChanges {
         this.draftStatus.set({ state: 'error', message: this.errorText(err) });
       },
     });
+  }
+
+  private markStored(docs: ImageMarks[]): void {
+    this.savedMarks.update((m) => ({
+      ...m,
+      ...Object.fromEntries(docs.map((d) => [d.documentID, d.annotations])),
+    }));
+    this.workMarks.update((w) => {
+      const rest = { ...w };
+      for (const d of docs) delete rest[d.documentID];
+      return rest;
+    });
+  }
+
+  /** The page's Submit button: the form validates itself; when it is invalid, show it. */
+  protected onSubmit(): void {
+    if (this.form()?.submit() === false && this.c()?.draftEditable) {
+      this.formOpen.set(true);
+      setTimeout(() =>
+        document
+          .getElementById('assessment')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+      );
+    }
   }
 
   /** Flips the page between editable and read-only (buttons and fields follow). */
@@ -240,22 +334,27 @@ export class CaseDetailComponent implements HasUnsavedChanges {
     if (!c || this.reviewing()) return;
     this.reviewing.set(true);
     this.service.markInReview(c.id).subscribe({
-      next: (res) => {
+      next: () => {
         this.reviewing.set(false);
-        this.c.update((cur) =>
-          cur
-            ? {
-                ...cur,
-                draftEditable: res.draftEditable,
-                lock: {
-                  byDoctor: this.auth.user()?.fullName ?? null,
-                  mine: true,
-                  lockedUntil: cur.lock?.lockedUntil ?? null,
-                },
-              }
-            : cur,
-        );
         toast.success('Marked as in review');
+        // The beneficiary call's `draftEditable` decides what the doctor may edit: ask it again.
+        this.service.get(this.id(), this.listing, this.pickedVisit()).subscribe({
+          next: (fresh) =>
+            this.c.update((cur) =>
+              cur
+                ? {
+                    ...cur,
+                    draftEditable: fresh.draftEditable,
+                    lock: {
+                      byDoctor: this.auth.user()?.fullName ?? null,
+                      mine: true,
+                      lockedUntil: cur.lock?.lockedUntil ?? null,
+                    },
+                  }
+                : cur,
+            ),
+          error: () => undefined, // the page keeps its state; the popup already explains
+        });
       },
       error: () => this.reviewing.set(false), // e.g. 409 "already in review by Dr X": the popup says so
     });
@@ -268,19 +367,27 @@ export class CaseDetailComponent implements HasUnsavedChanges {
 
   protected submit(payload: AssessmentPayload): void {
     const c = this.c();
+    const visitCode = this.selectedVisitCode();
     if (!c) return;
+    if (visitCode === null) {
+      toast.error('This beneficiary has no visit to submit the assessment against.');
+      return;
+    }
     this.confirmation
       .confirm(
         'Submit assessment?',
-        `This submits ${c.name}'s clinical assessment. It cannot be edited afterwards.`,
+        `This submits ${maskName(c.name)}'s clinical assessment. It cannot be edited afterwards.`,
         { okText: 'Submit' },
       )
       .subscribe((yes) => {
         if (!yes) return;
         this.draftSub?.unsubscribe(); // an in-flight draft save must not land after the submit
         this.saving.set(true);
-        this.service.submitAssessment(c.id, payload).subscribe({
+        // Submit stores everything: the assessment and the marks that changed (in the same body).
+        const sent = this.marksToSend();
+        this.service.submitAssessment(c.id, payload, visitCode, sent).subscribe({
           next: (res) => {
+            this.markStored(sent);
             this.saving.set(false);
             this.submittedOk = true;
             this.form()?.markSaved(); // so the unsaved-changes guard doesn't fire on the redirect below

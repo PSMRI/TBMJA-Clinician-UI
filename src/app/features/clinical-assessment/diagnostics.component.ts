@@ -1,6 +1,24 @@
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
-import { Case, ImageAnnotation } from '../../core/models/case.model';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { catchError, map, of, startWith, switchMap } from 'rxjs';
+import {
+  ApiDocumentLink,
+  Case,
+  DocumentAnnotations,
+  ImageAnnotation,
+} from '../../core/models/case.model';
+import { orderTypeLabel } from './beneficiary-detail.mapper';
+import { CasesService } from './cases.service';
+import { documentFormat } from './document-format';
 import { DicomViewerComponent } from '../viewer/dicom-viewer/dicom-viewer.component';
 import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
 
@@ -11,83 +29,151 @@ import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
   imports: [DatePipe, DicomViewerComponent, ZardButtonComponent],
   template: `
     <div class="grid gap-6">
-      <div>
-        <h3 class="text-sm font-semibold">Chest X-ray (CXR)</h3>
-        @if (cxr().result) {
-          <p class="mt-1 text-sm">
-            Result:
-            <span
-              class="font-medium"
-              [class]="
-                cxr().result === 'Abnormal'
-                  ? 'text-destructive'
-                  : cxr().result === 'Normal'
-                    ? 'text-success'
-                    : 'text-muted-foreground'
-              "
-              >{{ cxr().result }}</span
-            >
-            @if (cxr().date) {
-              <span class="text-muted-foreground"> · {{ cxr().date | date: 'dd MMM yyyy' }}</span>
+      @if (orders().length) {
+        <div>
+          <p class="mt-2 text-xs text-muted-foreground">Results</p>
+          <div class="mt-1 flex flex-wrap gap-2" role="tablist" aria-label="Investigation orders">
+            @for (o of orders(); track o.orderID) {
+              <button
+                type="button"
+                role="tab"
+                class="rounded-full border px-3 py-1 text-sm transition-colors"
+                [class]="
+                  o.orderID === order().orderID
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'bg-card hover:bg-muted'
+                "
+                [attr.aria-selected]="o.orderID === order().orderID"
+                (click)="pickedOrder.set(o.orderID)"
+              >
+                {{ o.label }}
+              </button>
             }
-          </p>
-          @if (cxr().aiReportUrl) {
-            <p class="mt-2">
-              <a z-button zType="outline" [href]="cxr().aiReportUrl" target="_blank" rel="noopener">
-                <svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                  <path
-                    d="M4 3a2 2 0 012-2h5.586A2 2 0 0113 1.586L16.414 5A2 2 0 0117 6.414V17a2 2 0 01-2 2H6a2 2 0 01-2-2V3z"
-                  />
-                </svg>
-                CXR AI report (PDF)
-              </a>
-            </p>
-          }
-          @if (cxr().imageUrl) {
-            <div class="mt-3 h-[70vh] min-h-[420px]">
-              <app-dicom-viewer
-                [dicomUrl]="cxr().imageUrl!"
-                [annotations]="c().annotations ?? []"
-                [canAnnotate]="canAnnotate()"
-                [author]="author()"
-                [saving]="savingAnnotations()"
-                (annotationsSave)="annotationsSave.emit($event)"
-                (dirtyChange)="annotationsDirty.emit($event)"
-              />
+          </div>
+
+          @if (order(); as o) {
+            <dl class="mt-3 grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <dt class="text-xs text-muted-foreground">Order</dt>
+                <dd>{{ o.label }}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-muted-foreground">Status</dt>
+                <dd>{{ o.status }}</dd>
+              </div>
+              @if (o.provider) {
+                <div>
+                  <dt class="text-xs text-muted-foreground">Provider</dt>
+                  <dd>{{ o.provider }}</dd>
+                </div>
+              }
+              <div>
+                <dt class="text-xs text-muted-foreground">Ordered on</dt>
+                <dd>{{ o.orderedOn | date: 'dd MMM yyyy, h:mm a' }}</dd>
+              </div>
+              @if (o.reasonToClose) {
+                <div>
+                  <dt class="text-xs text-muted-foreground">Reason closed</dt>
+                  <dd>{{ o.reasonToClose }}</dd>
+                </div>
+              }
+              @if (o.errorMessage) {
+                <div>
+                  <dt class="text-xs text-muted-foreground">Error</dt>
+                  <dd class="text-destructive">{{ o.errorMessage }}</dd>
+                </div>
+              }
+            </dl>
+
+            <div class="mt-3 border-t pt-3">
+              <p class="text-xs text-muted-foreground">Documents</p>
+              @if (o.documents.length) {
+                <div class="mt-2 flex flex-wrap gap-2" role="tablist" aria-label="Documents">
+                  @for (doc of o.documents; track doc.documentID) {
+                    <button
+                      type="button"
+                      role="tab"
+                      class="rounded-full border px-3 py-1 text-sm transition-colors disabled:opacity-50"
+                      [class]="
+                        doc.documentID === document()?.documentID
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'bg-card hover:bg-muted'
+                      "
+                      [attr.aria-selected]="doc.documentID === document()?.documentID"
+                      [disabled]="!doc.available"
+                      [title]="doc.available ? doc.fileName : 'Not available'"
+                      (click)="pickedDocument.set(doc.documentID)"
+                    >
+                      {{ docLabel(doc.documentType) }}
+                    </button>
+                  }
+                </div>
+
+                @switch (file().state) {
+                  @case ('loading') {
+                    <p class="mt-3 text-sm text-muted-foreground">Loading document…</p>
+                  }
+                  @case ('error') {
+                    <p class="mt-3 text-sm text-destructive" role="alert">
+                      Couldn't load this document.
+                      <button type="button" class="underline" (click)="reloadDocument()">
+                        Retry
+                      </button>
+                    </p>
+                  }
+                  @case ('ready') {
+                    @if (file().link; as link) {
+                      @if (formatOf(link); as format) {
+                        <div class="mt-3 h-[70vh] min-h-[420px]">
+                          @for (u of [link.downloadUrl + '#' + resetKey()]; track u) {
+                            <app-dicom-viewer
+                              [dicomUrl]="link.downloadUrl"
+                              [kind]="format === 'DICOM' ? 'dicom' : 'image'"
+                              [annotations]="annotations()[document()!.documentID]"
+                              [canAnnotate]="canAnnotate()"
+                              [author]="author()"
+                              (annotationsChange)="
+                                annotationsChange.emit({
+                                  documentID: document()!.documentID,
+                                  documentType: document()!.documentType,
+                                  format,
+                                  annotations: $event,
+                                })
+                              "
+                            />
+                          }
+                        </div>
+                      } @else {
+                        <p class="mt-3 text-sm">
+                          <a
+                            z-button
+                            zType="outline"
+                            [href]="link.downloadUrl"
+                            target="_blank"
+                            rel="noopener"
+                            >Open {{ link.fileName }}</a
+                          >
+                        </p>
+                      }
+                    }
+                  }
+                }
+              } @else {
+                <p class="mt-1 text-sm text-muted-foreground">No documents for this order.</p>
+              }
             </div>
           }
-        } @else {
-          <p class="mt-1 text-sm">
-            <span class="text-muted-foreground">Reason for not conducting CXR: </span
-            >{{ cxr().notConductedReason || 'Not recorded' }}
-          </p>
-        }
-      </div>
-
-      <div>
-        <h3 class="text-sm font-semibold">NAAT (MTB)</h3>
-        @if (d().naat.result) {
-          <p class="mt-1 text-sm">
-            Result: <span class="font-medium">{{ d().naat.result }}</span>
-            @if (d().naat.date) {
-              <span class="text-muted-foreground">
-                · {{ d().naat.date | date: 'dd MMM yyyy' }}</span
-              >
-            }
-          </p>
-        } @else {
-          <p class="mt-1 text-sm">
-            <span class="text-muted-foreground">Reason for not conducting the NAAT test: </span
-            >{{ d().naat.notConductedReason || 'Not recorded' }}
-          </p>
-        }
-      </div>
+        </div>
+      }
 
       @if (d().cyTb) {
         <div>
           <h3 class="text-sm font-semibold">Cy-TB result</h3>
           <p class="mt-1 text-sm">{{ d().cyTb }}</p>
         </div>
+      }
+      @if (!orders().length && !d().cyTb && !d().liquidCulture) {
+        <p class="text-sm text-muted-foreground">No investigation results recorded.</p>
       }
       @if (d().liquidCulture) {
         <div>
@@ -103,9 +189,68 @@ export class DiagnosticsComponent {
   /** Marking on the X-ray is allowed while the case is still open. */
   readonly canAnnotate = input(false);
   readonly author = input('');
-  readonly savingAnnotations = input(false);
-  readonly annotationsSave = output<ImageAnnotation[]>();
-  readonly annotationsDirty = output<boolean>();
+  /** The marks per document (by documentID) as the page holds them: saved ones plus unsaved edits. */
+  readonly annotations = input<Record<number, ImageAnnotation[]>>({});
+  /** Changes when the page discards unsaved marks, so the viewers redraw from `annotations`. */
+  readonly resetKey = input(0);
+  /** The marks of one document changed (drawn, commented, removed). Not saved yet: the page does that. */
+  readonly annotationsChange = output<DocumentAnnotations>();
   protected readonly d = computed(() => this.c().diagnostics);
-  protected readonly cxr = computed(() => this.d().cxr);
+
+  /** One tag per device order, in the order the API sent them. */
+  protected readonly orders = computed(() =>
+    this.c().deviceOrders.map((o) => ({ ...o, label: orderTypeLabel(o.orderType) })),
+  );
+  protected readonly pickedOrder = signal<number | null>(null);
+  /** The clicked order; the first one until a tag is clicked (or when the picked one is gone). */
+  protected readonly order = computed(() => {
+    const all = this.orders();
+    return all.find((o) => o.orderID === this.pickedOrder()) ?? all[0] ?? null;
+  });
+  /** Document tags use the same wording as the order tags ("Chest X-ray", "MTB Report" ...). */
+  protected readonly docLabel = orderTypeLabel;
+
+  private readonly service = inject(CasesService);
+  protected readonly pickedDocument = signal<number | null>(null);
+  /** The clicked document of the shown order; else its first available one. */
+  protected readonly document = computed(() => {
+    const docs = this.order()?.documents ?? [];
+    return (
+      docs.find((d) => d.documentID === this.pickedDocument() && d.available) ??
+      docs.find((d) => d.available) ??
+      null
+    );
+  });
+  private readonly reloadTick = signal(0);
+  /** The shown document's expiring download link, fetched whenever the document changes. */
+  protected readonly file = signal<{
+    state: 'idle' | 'loading' | 'ready' | 'error';
+    link?: ApiDocumentLink;
+  }>({
+    state: 'idle',
+  });
+
+  constructor() {
+    toObservable(computed(() => ({ id: this.document()?.documentID, tick: this.reloadTick() })))
+      .pipe(
+        switchMap(({ id }) =>
+          id === undefined
+            ? of({ state: 'idle' as const })
+            : this.service.documentLink(this.c().id, id).pipe(
+                map((link) => ({ state: 'ready' as const, link })),
+                catchError(() => of({ state: 'error' as const })),
+                startWith({ state: 'loading' as const }),
+              ),
+        ),
+        takeUntilDestroyed(),
+      )
+      .subscribe((f) => this.file.set(f));
+  }
+
+  protected reloadDocument(): void {
+    this.reloadTick.update((n) => n + 1);
+  }
+
+  /** DICOM, PNG and JPEG open in the viewer (all can be marked up); anything else is just a link. */
+  protected readonly formatOf = documentFormat;
 }

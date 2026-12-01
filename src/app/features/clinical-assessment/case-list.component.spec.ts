@@ -106,7 +106,8 @@ describe('CaseListComponent (server-driven)', () => {
   it('renders the beneficiaries and the paging summary from the response total', () => {
     const { el, text } = setup(page);
     expect(el.querySelectorAll('app-case-card').length).toBe(2);
-    expect(text()).toContain('SUNITA GUNN');
+    expect(text()).toContain('S***** G***');
+    expect(text()).not.toContain('SUNITA');
     expect(text()).toContain('Showing 1–2 of 57');
     expect(text()).toContain('Page 1 of 3');
   });

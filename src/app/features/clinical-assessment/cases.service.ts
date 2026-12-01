@@ -1,18 +1,19 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable, catchError, forkJoin, map, of } from 'rxjs';
+import { Observable, catchError, map, of, switchMap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../../core/models/api.model';
 import {
   ApiAssessmentDraft,
   ApiAssessmentsResponse,
   ApiBeneficiaryDetail,
+  ApiDocumentLink,
   AssessmentPayload,
   Case,
   CaseCounts,
   CaseListPage,
   CaseListRequest,
-  ImageAnnotation,
+  ImageMarks,
 } from '../../core/models/case.model';
 import { AssessmentResult, toAssessmentBody } from './assessment-api.mapper';
 import { ListingContext, toCase } from './beneficiary-detail.mapper';
@@ -37,7 +38,6 @@ export interface EditState {
 @Injectable({ providedIn: 'root' })
 export class CasesService {
   private readonly http = inject(HttpClient);
-  private readonly base = `${environment.apiBaseUrl}cases`;
 
   /**
    * Counts for a Home card and the list tabs: GET clinicalAssessment/counts?aiInvalidCxr=...
@@ -82,34 +82,63 @@ export class CasesService {
    * lock): neither call repeats it. The assessments call is best effort and silent - without it the
    * page opens with an empty form and the lock state from the list.
    */
-  get(caseID: string, listing: ListingContext = {}): Observable<Case> {
+  get(caseID: string, listing: ListingContext = {}, visitCode?: number | null): Observable<Case> {
     const base = `${environment.apiBaseUrl}clinicalAssessment/case/${encodeURIComponent(caseID)}`;
+    // The beneficiary call carries a visitCode only once the doctor picked a visit; without one the
+    // API answers for the latest visit.
     const beneficiary$ = this.http
-      .get<ApiResponse<ApiBeneficiaryDetail>>(`${base}/beneficiary`)
-      .pipe(map(unwrap));
-    const assessments$ = this.http
-      .get<ApiResponse<ApiAssessmentsResponse | ApiAssessmentDraft[]>>(`${base}/assessments`, {
-        headers: { [SKIP_ERROR_DIALOG]: '1' },
+      .get<ApiResponse<ApiBeneficiaryDetail>>(`${base}/beneficiary`, {
+        params: visitCode == null ? {} : { visitCode },
       })
-      .pipe(
-        map(unwrap),
-        map((r) => r ?? null),
-        catchError(() => of(null)),
-      );
-    return forkJoin([beneficiary$, assessments$]).pipe(
-      map(([d, saved]) => toCase(d, listing, saved)),
+      .pipe(map(unwrap));
+    // The assessments call always carries a visitCode: the picked one, else the one the beneficiary
+    // call just answered with, so it waits for that response.
+    return beneficiary$.pipe(
+      switchMap((d) => {
+        const code = visitCode ?? d.visitCode ?? null;
+        return this.http
+          .get<ApiResponse<ApiAssessmentsResponse | ApiAssessmentDraft[]>>(`${base}/assessments`, {
+            params: code === null ? {} : { visitCode: code },
+            headers: { [SKIP_ERROR_DIALOG]: '1' },
+          })
+          .pipe(
+            map(unwrap),
+            map((r) => r ?? null),
+            catchError(() => of(null)),
+            map((saved) => toCase(d, listing, saved)),
+          );
+      }),
     );
+  }
+
+  /**
+   * GET clinicalAssessment/case/{caseID}/documents/{documentID}: the file's `downloadUrl` (an expiring
+   * link, DICOM or a plain image / PDF). Fetched when a document is opened, never stored. Failures are
+   * shown by the viewer itself, so no popup.
+   */
+  documentLink(caseID: string, documentID: number): Observable<ApiDocumentLink> {
+    return this.http
+      .get<ApiResponse<ApiDocumentLink>>(
+        `${environment.apiBaseUrl}clinicalAssessment/case/${encodeURIComponent(caseID)}/documents/${documentID}`,
+        { headers: { [SKIP_ERROR_DIALOG]: '1' } },
+      )
+      .pipe(map(unwrap));
   }
 
   /**
    * POST clinicalAssessment/case/{caseID}/assessment/draft with whatever is filled in so far (the Save draft button). Silent on failure - the form shows its own "draft not saved" note.
    * The response repeats `draftEditable`; a 409 means the doctor no longer holds the review lock.
    */
-  saveDraft(caseID: string, payload: AssessmentPayload): Observable<EditState> {
+  saveDraft(
+    caseID: string,
+    payload: AssessmentPayload,
+    visitCode: number,
+    marks: ImageMarks[] = [],
+  ): Observable<EditState> {
     return this.http
       .post<ApiResponse<EditState | null>>(
         `${this.assessmentUrl(caseID)}/draft`,
-        toAssessmentBody(payload),
+        toAssessmentBody(payload, visitCode, marks),
         { headers: { [SKIP_ERROR_DIALOG]: '1' } },
       )
       .pipe(
@@ -119,23 +148,21 @@ export class CasesService {
   }
 
   /** Final submit: POST clinicalAssessment/case/{caseID}/assessment/submit. The server decides where the case goes. */
-  submitAssessment(caseID: string, payload: AssessmentPayload): Observable<AssessmentResult> {
+  submitAssessment(
+    caseID: string,
+    payload: AssessmentPayload,
+    visitCode: number,
+    marks: ImageMarks[] = [],
+  ): Observable<AssessmentResult> {
     return this.http
       .post<ApiResponse<Omit<AssessmentResult, 'message'>>>(
         `${this.assessmentUrl(caseID)}/submit`,
-        toAssessmentBody(payload),
+        toAssessmentBody(payload, visitCode, marks),
       )
       .pipe(map((res) => ({ ...unwrap(res), message: res.message ?? 'Assessment submitted' })));
   }
 
   private assessmentUrl(caseID: string): string {
     return `${environment.apiBaseUrl}clinicalAssessment/case/${encodeURIComponent(caseID)}/assessment`;
-  }
-
-  /** Replaces the marks + comments saved on this beneficiary's CXR. Independent of the assessment form. */
-  saveAnnotations(id: string, annotations: ImageAnnotation[]): Observable<ImageAnnotation[]> {
-    return this.http
-      .post<ApiResponse<ImageAnnotation[]>>(`${this.base}/${id}/annotations`, { annotations })
-      .pipe(map(unwrap));
   }
 }

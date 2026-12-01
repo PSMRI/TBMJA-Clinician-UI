@@ -194,13 +194,18 @@ export interface ApiProfile {
   registeredOn: string | null;
 }
 
-/** One TB screening visit. Flags are true / false / null (not asked). */
+export type ApiXrayState = 'ABNORMAL' | 'NORMAL' | 'INVALID' | 'NOT_DONE' | 'PENDING';
+export type ApiNaatState = 'POSITIVE' | 'NEGATIVE' | 'NOT_DONE' | 'PENDING';
+
+/** One TB screening visit (ScreeningDetails). Flags are true / false / null (not asked). */
 export interface ApiScreening {
   screeningID: number;
+  /** ISO date-time */
   visitDate: string;
   vanID: number | null;
   visitCode: number | null;
-  symptomatic: boolean | null;
+  /** "Yes" / "No" */
+  symptomatic: string | null;
   coughMoreThan2Weeks: boolean | null;
   feverMoreThan2Weeks: boolean | null;
   bloodInSputum: boolean | null;
@@ -213,7 +218,9 @@ export interface ApiScreening {
   fatigue: boolean | null;
   failureToGainWeight: boolean | null;
   decreasedActivityOrPlayfulness: boolean | null;
-  otherSymptoms: string | null;
+  /** true when "other symptoms" were noted; the text is in `otherSymptomsDetails`. */
+  otherSymptoms: boolean | null;
+  otherSymptomsDetails?: string | null;
   historyOfTb: boolean | null;
   tbInLastFiveYears: boolean | null;
   takingAntiTbDrugs: boolean | null;
@@ -221,16 +228,24 @@ export interface ApiScreening {
   contactWithTbPatient: boolean | null;
   tobaccoUser: boolean | null;
   diabetic: boolean | null;
-  /** A JSON-encoded string array, e.g. "[\"PREGNANCY\",\"COPD\"]". */
+  /** A JSON-encoded string array ("[\"PREGNANCY\"]"), or plain text such as "None of the above". */
   keyPopulationRiskFactors: string | null;
-  /** POSITIVE | NEGATIVE | REACTIVE ... */
+  /** Free text, e.g. "Non-reactive" / "UNKNOWN". */
   hivStatus: string | null;
+  referredForChestXray?: boolean | null;
+  referredForSputumCollection?: boolean | null;
+  sputumSampleSubmittedAt?: string | null;
+  recommendedForTruenat?: boolean | null;
+  recommendedForLiquidCulture?: boolean | null;
+  testDenialReasons?: string | null;
 }
 
-/** One CXR / sputum / NAAT test record from the app. */
+/** One CXR / sputum / NAAT test record (AppTestDetails). */
 export interface ApiAppTest {
   testID: number;
   visitDate: string;
+  vanID?: number | null;
+  visitCode?: number | null;
   referredForChestXray: boolean | null;
   chestXrayDenialReason: string | null;
   chestXrayDenialReasonOther: string | null;
@@ -238,48 +253,116 @@ export interface ApiAppTest {
   chestXrayNotConductedReason: string | null;
   chestXrayNotConductedReasonOther: string | null;
   chestXrayResult: string | null;
-  xrayState: string | null;
+  xrayState: ApiXrayState | null;
+  referredForSputumCollection?: boolean | null;
+  sputumDenialReason?: string | null;
+  sputumDenialReasonOther?: string | null;
+  sputumSubmittedAt?: string | null;
+  sputumCollectionDate?: string | null;
   naatConducted: boolean | null;
   naatNotConductedReason: string | null;
   naatNotConductedReasonOther: string | null;
   naatResult: string | null;
-  /** e.g. PENDING | NEGATIVE | POSITIVE */
-  naatState: string | null;
+  naatState: ApiNaatState | null;
+  recommendedForLiquidCulture?: boolean | null;
   liquidCultureResult: string | null;
   recordedOn: string | null;
 }
 
-export interface ApiDeviceOrder {
-  orderID: number;
-  /** e.g. MTB (Truenat) */
-  orderType: string;
-  status: string;
-  orderedOn: string;
-  results: {
-    resultType: string;
-    resultSummary: string | null;
-    xrayState: string | null;
-    naatState: string | null;
-    receivedOn: string | null;
-  }[];
-  documents: {
-    documentID: number;
-    documentType: string;
-    assetType: string;
-    contentType: string;
-    fileName: string;
-    available: boolean;
-  }[];
+/**
+ * A file of a device order (DocumentDetails). `documentID` is what GET case/{caseID}/documents/{documentID}
+ * downloads, and also the `imageID` for CXR annotations. `assetType` PRIMARY_CAPTURE is the image,
+ * REPORT a PDF. Only `available: true` files exist in storage.
+ */
+export interface ApiDocument {
+  documentID: number;
+  /** XRAY_CHEST, XRAY_CHEST_ANNOTATED, CAD, MTB_REPORT, MTB_PLUS_REPORT, MDR_RIF_REPORT */
+  documentType: string;
+  /** PRIMARY_CAPTURE | REPORT */
+  assetType: string;
+  contentType: string;
+  fileName: string;
+  createdOn?: string;
+  available: boolean;
 }
 
+export interface ApiDeviceResult {
+  resultType: string;
+  resultSummary: string | null;
+  xrayState: ApiXrayState | null;
+  naatState: ApiNaatState | null;
+  providerStatus?: string | null;
+  tbPresence?: boolean | null;
+  tbConfidence?: number | null;
+  drugResistancePresence?: boolean | null;
+  receivedOn: string | null;
+}
+
+/** DeviceOrderDetails: a lab / imaging order and its results and files. */
+export interface ApiDeviceOrder {
+  orderID: number;
+  externalOrderID?: string | null;
+  /** e.g. MTB, XRAY_CHEST */
+  orderType: string;
+  status: string;
+  provider?: string | null;
+  vanID?: number | null;
+  visitCode?: number | null;
+  orderedOn: string;
+  reasonToClose?: string | null;
+  errorMessage?: string | null;
+  results: ApiDeviceResult[];
+  documents: ApiDocument[];
+}
+
+/** TbSuspectedDetails. */
 export interface ApiTbSuspected {
   suspectedID: number;
   visitDate: string;
   visitLabel: string | null;
+  vanID?: number | null;
+  visitCode?: number | null;
+  reasonForSuspicion?: string | null;
+  typeOfTbCase?: string | null;
+  referred?: boolean | null;
+  sputumCollected?: boolean | null;
+  sputumSubmitted?: string | null;
   sputumTestResult: string | null;
+  reasonForRefusalSputum?: string | null;
+  chestXrayDone?: boolean | null;
   chestXrayResult: string | null;
+  reasonForRefusalXray?: string | null;
+  reasonForRefusalMtb?: string | null;
+  mdrRifResult?: string | null;
+  reasonForRefusalMdrRif?: string | null;
+  liquidCultureConducted?: boolean | null;
   liquidCultureResult: string | null;
   tbConfirmed: boolean | null;
+  drtbConfirmed?: boolean | null;
+  referralFacility?: string | null;
+  nikshayID?: string | null;
+  followUps?: string | null;
+}
+
+/** TbConfirmedDetails (dates are yyyy-mm-dd). Not shown on the page yet. */
+export interface ApiTbConfirmed {
+  confirmedID: number;
+  regimenType: string | null;
+  treatmentStartDate: string | null;
+  expectedTreatmentCompletionDate: string | null;
+  followUpDate: string | null;
+  monthlyFollowUpDone: string | null;
+  adherenceToMedicines: string | null;
+  anyDiscomfort: boolean | null;
+  treatmentCompleted: boolean | null;
+  actualTreatmentCompletionDate: string | null;
+  treatmentOutcome: string | null;
+  reasonForNotCompleting: string | null;
+  dateOfDeath: string | null;
+  placeOfDeath: string | null;
+  reasonForDeath: string | null;
+  remarks: string | null;
+  recordedOn: string | null;
 }
 
 // ---- Clinical Assessment API: GET clinicalAssessment/case/{caseID}/assessments ------------
@@ -335,20 +418,36 @@ export interface CaseLock {
   lockedUntil: string | null;
 }
 
-/** anthropometry[0]: body measurements. */
+/** anthropometry[0]: body measurements (AnthropometryDetails). */
 export interface ApiAnthropometry {
+  anthropometryID?: number;
+  recordedOn?: string | null;
   weightKg: number | null;
   heightCm: number | null;
   bmi: number | null;
+  headCircumferenceCm?: number | null;
+  midUpperArmCircumferenceCm?: number | null;
+  waistCircumferenceCm?: number | null;
+  hipCircumferenceCm?: number | null;
+  waistHipRatio?: number | null;
 }
 
-/** vitals[0]: recorded at the OPD. Temperature is a bare value (the Normal / Fever label is derived by the UI). */
+/** vitals[0] (VitalsDetails). Temperature is a bare value (the Normal / Fever label is derived by the UI). */
 export interface ApiVital {
+  vitalsID?: number;
+  recordedOn?: string | null;
   temperature: number | null;
   pulseRate: number | null;
+  respiratoryRate?: number | null;
   systolicBp: number | null;
   diastolicBp: number | null;
+  bloodPressureStatus?: string | null;
+  bloodGlucoseFasting?: number | null;
   bloodGlucoseRandom: number | null;
+  bloodGlucose2hrPp?: number | null;
+  diabeticStatus?: string | null;
+  spo2?: string | null;
+  hemoglobin?: number | null;
 }
 
 /** generalExaminations[0]: examination findings. Signs are text such as "Present" / "Absent". */
@@ -368,17 +467,61 @@ export interface ApiGeneralExamination {
   keyPopulationRiskFactors: string | null;
 }
 
-/** One OPD visit: complaints, drugs and prescriptions are separate lists (not paired with each other). */
-export interface ApiOpdVisit {
-  chiefComplaints: { complaint: string | null; duration: string | null }[];
-  drugs: { drug: string | null; frequency: string | null; duration: string | null }[];
-  prescriptions: { remarks: string | null }[];
+/** ChiefComplaintDetails: `duration` is a number, its unit is separate ("3" + "Weeks"). */
+export interface ApiChiefComplaint {
+  complaint: string | null;
+  duration: number | null;
+  unitOfDuration?: string | null;
+  description?: string | null;
 }
 
-/** Older OPD records: one row per note. */
+/** PrescribedDrugDetails: `duration` is text ("5") with `durationUnit` ("Days"). */
+export interface ApiPrescribedDrug {
+  drugName: string | null;
+  brandName?: string | null;
+  form?: string | null;
+  strength: string | null;
+  dose?: string | null;
+  route?: string | null;
+  frequency: string | null;
+  duration: string | null;
+  durationUnit: string | null;
+  relationToFood?: string | null;
+  specialInstruction?: string | null;
+  quantityPrescribed?: number | null;
+}
+
+/** PrescriptionDetails. */
+export interface ApiPrescription {
+  diagnosisProvided?: string | null;
+  instruction?: string | null;
+  confirmatoryDiagnosis?: string | null;
+  externalInvestigation?: string | null;
+  remarks: string | null;
+  referredToInstitute?: string | null;
+  counsellingProvided?: string | null;
+}
+
+/** OpdVisitDetails: complaints, drugs and prescriptions are separate lists (not paired with each other). */
+export interface ApiOpdVisit {
+  benVisitID?: number;
+  visitDate?: string;
+  visitNo?: number | null;
+  visitCode?: number | null;
+  visitReason?: string | null;
+  visitCategory?: string | null;
+  chiefComplaints: ApiChiefComplaint[];
+  drugs: ApiPrescribedDrug[];
+  prescriptions: ApiPrescription[];
+}
+
+/** OpdNoteDetails (older OPD records): one row per note. */
 export interface ApiOpdNote {
+  opdID?: number;
+  recordedOn?: string | null;
   chiefComplaint: string | null;
   medication: string | null;
+  dosage?: string | null;
   frequency: string | null;
   duration: string | null;
   notes: string | null;
@@ -396,7 +539,7 @@ export interface ApiBeneficiaryDetail {
   appTests: ApiAppTest[];
   deviceOrders: ApiDeviceOrder[];
   tbSuspected: ApiTbSuspected[];
-  tbConfirmed: unknown[];
+  tbConfirmed: ApiTbConfirmed[];
 }
 
 export interface CaseListItem {

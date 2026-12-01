@@ -167,7 +167,17 @@ const SIGNS: readonly [SignKey & keyof ApiGeneralExamination, string][] = [
 
 const num = (v: number | null | undefined): number | undefined =>
   typeof v === 'number' ? v : undefined;
-const clean = (v: string | null | undefined): string | undefined => v?.trim() || undefined;
+const clean = (v: string | number | null | undefined): string | undefined =>
+  v === null || v === undefined ? undefined : String(v).trim() || undefined;
+
+/** 3 + "Weeks" -> "3 Weeks"; a text duration ("5 days") is kept as it is. */
+const withUnit = (
+  value: string | number | null | undefined,
+  unit: string | null | undefined,
+): string | undefined => {
+  const v = clean(value);
+  return v && clean(unit) ? `${v} ${clean(unit)}` : v;
+};
 
 /** keyPopulationRiskFactors on the examination is plain comma-separated text. */
 const splitCsv = (raw: string | null | undefined): string[] =>
@@ -185,15 +195,18 @@ function buildComplaints(d: ApiBeneficiaryDetail): ChiefComplaint[] {
   for (const v of d.opdVisits ?? []) {
     for (const c of v.chiefComplaints ?? []) {
       if (clean(c.complaint))
-        rows.push({ complaint: c.complaint!.trim(), duration: clean(c.duration) });
+        rows.push({
+          complaint: c.complaint!.trim(),
+          duration: withUnit(c.duration, c.unitOfDuration),
+        });
     }
     for (const dr of v.drugs ?? []) {
-      if (clean(dr.drug)) {
+      if (clean(dr.drugName)) {
         rows.push({
           complaint: '',
-          medication: dr.drug!.trim(),
+          medication: [dr.drugName!.trim(), clean(dr.strength)].filter(Boolean).join(' '),
           frequency: clean(dr.frequency),
-          duration: clean(dr.duration),
+          duration: withUnit(dr.duration, dr.durationUnit),
         });
       }
     }
@@ -234,8 +247,12 @@ function buildSummary(d: ApiBeneficiaryDetail): ClinicalSummary {
   const symptoms = screening
     ? SYMPTOM_FLAGS.filter(([k]) => screening[k] === true).map(([, l]) => l)
     : [];
-  if (screening?.otherSymptoms) symptoms.push(screening.otherSymptoms);
+  const other = clean(screening?.otherSymptomsDetails);
+  if (other) symptoms.push(other);
 
+  // "None of the above" / NOT_APPLICABLE mean no risk factor was recorded.
+  const noRisk = (x: string) =>
+    /^(none of the above|not applicable|not_applicable)$/i.test(x.trim());
   const risks = parseRiskFactors(screening?.keyPopulationRiskFactors).map(riskLabel);
   if (screening?.tobaccoUser) risks.push('Tobacco user');
   if (screening?.diabetic) risks.push('Diabetic');
@@ -262,13 +279,17 @@ function buildSummary(d: ApiBeneficiaryDetail): ClinicalSummary {
     chiefComplaints: buildComplaints(d),
     tbSymptoms: symptoms,
     clinicalSigns: signs,
-    riskFactors: unique(risks),
+    riskFactors: unique(risks.filter((r) => !noRisk(r))),
     hivStatus: humanize(screening?.hivStatus) ?? humanize(exam?.hivStatus) ?? 'Unknown',
     // Field notes have no source in the documented response yet.
     fieldNotes: [],
     tbScreeningDate: screening?.visitDate ?? '',
   };
 }
+
+/** The API sends "Yes" / "No" (older data may use booleans); undefined when unanswered. */
+const isYes = (v: string | boolean | null | undefined): boolean | undefined =>
+  v === null || v === undefined ? undefined : v === true || String(v).toLowerCase() === 'yes';
 
 const genderLabel = (g: string | null | undefined) => (g ? titleWords(g) : '');
 
@@ -323,12 +344,33 @@ export function splitAssessments(saved: ApiAssessmentsResponse | ApiAssessmentDr
   };
 }
 
+/**
+ * The API leaves a list out (null / missing) when a beneficiary has no such records, so every list
+ * is defaulted to [] up front; the rest of the mapping can then rely on them.
+ */
+export function withDefaults(d: ApiBeneficiaryDetail): ApiBeneficiaryDetail {
+  return {
+    ...d,
+    screenings: d.screenings ?? [],
+    generalExaminations: d.generalExaminations ?? [],
+    vitals: d.vitals ?? [],
+    anthropometry: d.anthropometry ?? [],
+    opdVisits: d.opdVisits ?? [],
+    opdNotes: d.opdNotes ?? [],
+    appTests: d.appTests ?? [],
+    deviceOrders: (d.deviceOrders ?? []).map((o) => ({ ...o, results: o.results ?? [] })),
+    tbSuspected: d.tbSuspected ?? [],
+    tbConfirmed: d.tbConfirmed ?? [],
+  };
+}
+
 /** Builds the beneficiary page's model from the detail API response. */
 export function toCase(
-  d: ApiBeneficiaryDetail,
+  response: ApiBeneficiaryDetail,
   listing: ListingContext = {},
   saved: ApiAssessmentsResponse | ApiAssessmentDraft[] | null = null,
 ): Case {
+  const d = withDefaults(response);
   const p = d.profile;
   const summary = buildSummary(d);
   const diagnostics = buildDiagnostics(d);
@@ -372,7 +414,9 @@ export function toCase(
     hasDraft: !!draft,
     hasNewEvidence: listing.hasNewEvidence ?? false,
     tbSymptomStatus:
-      (latest?.symptomatic ?? summary.tbSymptoms.length > 0) ? 'symptomatic' : 'asymptomatic',
+      (isYes(latest?.symptomatic) ?? summary.tbSymptoms.length > 0)
+        ? 'symptomatic'
+        : 'asymptomatic',
     cxrStatus: cxrStatusOf(diagnostics.cxr.result),
     naatStatus: naatStatusOf(diagnostics.naat.result),
     cxrAvailable: !!diagnostics.cxr.imageUrl || !!diagnostics.cxr.result,

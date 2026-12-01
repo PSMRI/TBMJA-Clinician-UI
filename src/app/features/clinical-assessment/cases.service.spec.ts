@@ -30,31 +30,45 @@ describe('CasesService.counts', () => {
       completed: 0,
     };
     let got: unknown;
-    service.counts().subscribe((c) => (got = c));
-    const req = http.expectOne(url);
+    service.counts(false).subscribe((c) => (got = c));
+    const req = http.expectOne((r) => r.url === url);
     expect(req.request.method).toBe('GET');
+    expect(req.request.params.get('aiInvalidCxr')).toBe('false');
     req.flush({ success: true, message: 'Success', data, timestamp: '2026-11-27T10:32:39Z' });
     expect(got).toEqual(data);
   });
 
+  it('sends aiInvalidCxr=true for the CXR counts', () => {
+    service.counts(true).subscribe();
+    const req = http.expectOne((r) => r.url === url);
+    expect(req.request.params.get('aiInvalidCxr')).toBe('true');
+    req.flush({ success: true, message: 'Success', data: {} });
+  });
+
   it('also accepts the statusCode-style envelope', () => {
     let got: unknown;
-    service.counts().subscribe((c) => (got = c));
-    http.expectOne(url).flush({ statusCode: 200, message: 'Success', data: { total: 1 } });
+    service.counts(false).subscribe((c) => (got = c));
+    http
+      .expectOne((r) => r.url === url)
+      .flush({ statusCode: 200, message: 'Success', data: { total: 1 } });
     expect(got).toEqual({ total: 1 } as never);
   });
 
   it('fails on success:false and surfaces the message', () => {
     let error: Error | undefined;
-    service.counts().subscribe({ error: (e) => (error = e) });
-    http.expectOne(url).flush({ success: false, message: 'Counts unavailable', data: null });
+    service.counts(false).subscribe({ error: (e) => (error = e) });
+    http
+      .expectOne((r) => r.url === url)
+      .flush({ success: false, message: 'Counts unavailable', data: null });
     expect(error?.message).toBe('Counts unavailable');
   });
 
   it('surfaces the API `message` when the call fails with a business code', () => {
     let error: Error | undefined;
-    service.counts().subscribe({ error: (e) => (error = e) });
-    http.expectOne(url).flush({ statusCode: 5000, message: 'Counts unavailable', data: null });
+    service.counts(false).subscribe({ error: (e) => (error = e) });
+    http
+      .expectOne((r) => r.url === url)
+      .flush({ statusCode: 5000, message: 'Counts unavailable', data: null });
     expect(error?.message).toBe('Counts unavailable');
   });
 

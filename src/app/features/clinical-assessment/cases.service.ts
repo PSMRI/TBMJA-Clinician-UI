@@ -39,10 +39,15 @@ export class CasesService {
   private readonly http = inject(HttpClient);
   private readonly base = `${environment.apiBaseUrl}cases`;
 
-  /** Counts for the Home card. */
-  counts(): Observable<CaseCounts> {
+  /**
+   * Counts for a Home card and the list tabs: GET clinicalAssessment/counts?aiInvalidCxr=...
+   * (false = Clinical Assessment, true = CXR Assessment).
+   */
+  counts(aiInvalidCxr: boolean): Observable<CaseCounts> {
     return this.http
-      .get<ApiResponse<CaseCounts>>(`${environment.apiBaseUrl}clinicalAssessment/counts`)
+      .get<ApiResponse<CaseCounts>>(`${environment.apiBaseUrl}clinicalAssessment/counts`, {
+        params: { aiInvalidCxr },
+      })
       .pipe(map(unwrap));
   }
 

@@ -49,13 +49,15 @@ function setup(
   const requests: CaseListRequest[] = [];
   const marked: string[] = [];
   let countsCalls = 0;
+  const countsAsked: boolean[] = [];
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
       {
         provide: CasesService,
         useValue: {
-          counts: () => {
+          counts: (aiInvalidCxr: boolean) => {
+            countsAsked.push(aiInvalidCxr);
             countsCalls++;
             return of(COUNTS);
           },
@@ -76,7 +78,7 @@ function setup(
   fixture.detectChanges();
   const el = fixture.nativeElement as HTMLElement;
   const text = () => el.textContent!.replace(/\s+/g, ' ');
-  return { fixture, el, text, requests, marked, countsCalls: () => countsCalls };
+  return { fixture, el, text, requests, marked, countsAsked, countsCalls: () => countsCalls };
 }
 
 describe('CaseListComponent (server-driven)', () => {
@@ -137,14 +139,16 @@ describe('CaseListComponent (server-driven)', () => {
     );
   });
 
-  it('Clinical Assessment sends aiInvalidCxr: false', () => {
-    expect(setup(page).requests[0]).toEqual(jasmine.objectContaining({ aiInvalidCxr: false }));
+  it('Clinical Assessment sends aiInvalidCxr: false to the list and to the counts API', () => {
+    const { requests, countsAsked } = setup(page);
+    expect(requests[0]).toEqual(jasmine.objectContaining({ aiInvalidCxr: false }));
+    expect(countsAsked).toEqual([false]);
   });
 
-  it('CXR Assessment sends aiInvalidCxr: true and hides the (all-cases) tab counts', () => {
-    const { requests, text } = setup(page, 'cxr');
+  it('CXR Assessment sends aiInvalidCxr: true to the list and to the counts API', () => {
+    const { requests, countsAsked, text } = setup(page, 'cxr');
     expect(requests[0]).toEqual(jasmine.objectContaining({ aiInvalidCxr: true }));
-    expect(text()).not.toContain('Pending 57');
+    expect(countsAsked).toEqual([true]);
     expect(text()).toContain('CXR Assessment');
   });
 

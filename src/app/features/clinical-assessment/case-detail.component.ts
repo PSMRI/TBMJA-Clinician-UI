@@ -167,7 +167,11 @@ export class CaseDetailComponent implements HasUnsavedChanges {
         const last = c.assessments.at(-1);
         this.selectedVisit.set(c.status === 'completed' && last ? last.id : CURRENT_VISIT);
       },
-      error: () => this.loadFailed.set(true),
+      error: (e) => {
+        // HTTP errors already got a popup; this also surfaces a response the mapping could not read.
+        console.error('Could not load the beneficiary', e);
+        this.loadFailed.set(true);
+      },
     });
   }
 

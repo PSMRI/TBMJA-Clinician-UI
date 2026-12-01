@@ -4,9 +4,6 @@ import { CaseCounts } from '../../core/models/case.model';
 import { CasesService } from '../clinical-assessment/cases.service';
 import { SECTIONS, Section } from '../clinical-assessment/sections';
 
-/** Shown on the CXR Assessment card until the backend has a count API for it. */
-const CXR_COUNTS_PLACEHOLDER = { total: 0, pending: 0, completed: 0 };
-
 /** PRD Home cards: "Clinical Assessment" (+ the CXR list) (the full list has a count badge = Pending + Completed from the counts API). */
 @Component({
   selector: 'app-home',
@@ -55,16 +52,15 @@ const CXR_COUNTS_PLACEHOLDER = { total: 0, pending: 0, completed: 0 };
 })
 export class HomeComponent {
   private readonly cases = inject(CasesService);
-  private readonly counts = signal<CaseCounts | null>(null);
+  private readonly counts = signal<Partial<Record<Section, CaseCounts>>>({});
 
   /**
-   * One card per list section. The Clinical Assessment card shows the server's totals
-   * (GET clinicalAssessment/counts). The CXR card shows ZERO for now: its count API is coming, and
-   * until then it makes no request. Replace `CXR_COUNTS_PLACEHOLDER` with the real call then.
+   * One card per list section, each with the server's totals
+   * (GET clinicalAssessment/counts?aiInvalidCxr=false|true).
    */
   protected readonly cards = computed(() =>
     (Object.keys(SECTIONS) as Section[]).map((key) => {
-      const n = key === 'all' ? this.counts() : CXR_COUNTS_PLACEHOLDER;
+      const n = this.counts()[key];
       return {
         key,
         path: SECTIONS[key].path,
@@ -77,7 +73,12 @@ export class HomeComponent {
   );
 
   constructor() {
-    // The interceptor already shows an error popup if this fails.
-    this.cases.counts().subscribe({ next: (c) => this.counts.set(c), error: () => undefined });
+    // The interceptor already shows an error popup if a call fails.
+    for (const key of Object.keys(SECTIONS) as Section[]) {
+      this.cases.counts(SECTIONS[key].aiInvalidCxr).subscribe({
+        next: (c) => this.counts.update((all) => ({ ...all, [key]: c })),
+        error: () => undefined,
+      });
+    }
   }
 }

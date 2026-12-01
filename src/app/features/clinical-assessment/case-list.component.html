@@ -49,7 +49,7 @@
     (click)="selectTab('pending')"
   >
     Pending
-    @if (showCounts() && counts(); as c) {
+    @if (counts(); as c) {
       <span class="ml-1 rounded-full bg-primary/10 px-1.5 text-xs text-primary">{{
         c.pending
       }}</span>
@@ -68,7 +68,7 @@
     (click)="selectTab('completed')"
   >
     Completed
-    @if (showCounts() && counts(); as c) {
+    @if (counts(); as c) {
       <span class="ml-1 rounded-full bg-primary/10 px-1.5 text-xs text-primary">{{
         c.completed
       }}</span>
@@ -91,7 +91,7 @@
       (click)="setSub('initial')"
     >
       Initial
-      @if (showCounts() && counts(); as c) {
+      @if (counts(); as c) {
         ({{ c.pendingInitial }})
       }
     </button>
@@ -108,7 +108,7 @@
       (click)="setSub('re-review')"
     >
       Re-review
-      @if (showCounts() && counts(); as c) {
+      @if (counts(); as c) {
         ({{ c.pendingReReview }})
       }
     </button>

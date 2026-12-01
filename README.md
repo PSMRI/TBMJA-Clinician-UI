@@ -34,7 +34,7 @@ The listing page is server-driven. Tab numbers (Pending / Completed / Initial / 
 
 Not in the responses yet, so they fall back to empty: field notes, the CXR **image address** (the DICOM viewer stays hidden until it is provided), past assessments, drafts and saved annotations.
 
-Known gaps: the camp (`vanID`) filter is supported by the API but has no UI yet (no camp-list endpoint known); the **CXR Assessment** list is the same API call with `aiInvalidCxr: true` (Clinical Assessment sends `false`); its tab numbers are hidden until a count API exists for it.
+Known gaps: the camp (`vanID`) filter is supported by the API but has no UI yet (no camp-list endpoint known); the **CXR Assessment** list is the same API call with `aiInvalidCxr: true` (Clinical Assessment sends `false`); its tab numbers come from the same counts API with `aiInvalidCxr=true`.
 
 ## Authentication (same flow and APIs as MMU-UI)
 
@@ -79,7 +79,7 @@ npm run build      # production
 
 Flow: **Home > Clinical Assessment card > Line listing (Pending / Completed) > Beneficiary card > Clinical Summary > Start Assessment.**
 
-- **Home** - two cards: **Clinical Assessment** (all referred beneficiaries; badge = total, with "N pending · N completed" from the counts API) and **CXR Assessment** (only those whose CXR image is available, `/cxr-assessment`; its badge shows **0** and "0 pending · 0 completed" for now - the count API is coming, and until then the card makes no request: swap `CXR_COUNTS_PLACEHOLDER` in `home.component.ts` for the real call), plus the Dashboard tab. Both open the same list / detail / assessment screens; sections are defined in `features/clinical-assessment/sections.ts` (add a section there + a route entry to add another card).
+- **Home** - two cards: **Clinical Assessment** (all referred beneficiaries; badge = total, with "N pending · N completed" from the counts API) and **CXR Assessment** (only those whose CXR image is available, `/cxr-assessment`; each card's numbers come from `GET clinicalAssessment/counts?aiInvalidCxr=false|true`), plus the Dashboard tab. Both open the same list / detail / assessment screens; sections are defined in `features/clinical-assessment/sections.ts` (add a section there + a route entry to add another card).
 - **Line listing** - tabs *Pending* (sub-tabs *Initial* / *Re-review*) and *Completed*; sort by Date listed (oldest / newest) or Name A-Z. Default order: Pending oldest first, Completed newest first. Tab, sub-tab and sort live in the URL.
 - **Beneficiary card** - name, age/gender, AMRIT ID, Nikshay ID (if any), HoF/Father/Husband, phone (hidden when `9999999999`), village + area type, and result chips for TB Symptoms / CXR / NAAT.
 - **Beneficiary screen** - three collapsible sections:

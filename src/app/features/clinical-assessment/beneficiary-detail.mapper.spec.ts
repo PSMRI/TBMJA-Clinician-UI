@@ -237,7 +237,8 @@ describe('toCase (real beneficiary response)', () => {
       ...REAL.screenings[0],
       coughMoreThan2Weeks: true,
       nightSweats: true,
-      otherSymptoms: 'Hoarse voice',
+      otherSymptoms: true,
+      otherSymptomsDetails: 'Hoarse voice',
     };
     const sym = toCase({ ...REAL, screenings: [s] }).summary.tbSymptoms;
     expect(sym).toEqual(['Cough > 2 weeks', 'Night sweats', 'Hoarse voice']);
@@ -334,15 +335,29 @@ describe('Clinical Summary field mapping', () => {
     const s = withData({
       opdVisits: [
         {
-          chiefComplaints: [{ complaint: 'Cough', duration: '3 weeks' }],
-          drugs: [{ drug: 'Paracetamol', frequency: 'TDS', duration: '5 days' }],
+          // the API sends the duration as a number with a separate unit
+          chiefComplaints: [{ complaint: 'Cough', duration: 3, unitOfDuration: 'Weeks' }],
+          drugs: [
+            {
+              drugName: 'Paracetamol',
+              strength: '500 mg',
+              frequency: 'TDS',
+              duration: '5',
+              durationUnit: 'Days',
+            },
+          ],
           prescriptions: [{ remarks: 'Review in a week' }],
         },
       ],
     });
     expect(s.chiefComplaints).toEqual([
-      { complaint: 'Cough', duration: '3 weeks' },
-      { complaint: '', medication: 'Paracetamol', frequency: 'TDS', duration: '5 days' },
+      { complaint: 'Cough', duration: '3 Weeks' },
+      {
+        complaint: '',
+        medication: 'Paracetamol 500 mg',
+        frequency: 'TDS',
+        duration: '5 Days',
+      },
       { complaint: '', remarks: 'Review in a week' },
     ]);
   });
@@ -585,5 +600,77 @@ describe('editing rules (draftEditable) and saved assessments', () => {
     expect(c.draft?.notes).toBe('Cough for 3 weeks');
     expect(c.hasDraft).toBeTrue();
     expect(c.draftEditable).toBeTrue();
+  });
+});
+
+describe('toCase with missing record lists', () => {
+  it('maps a beneficiary whose lists are null or absent (no records of that kind)', () => {
+    const sparse = {
+      ...REAL,
+      screenings: null,
+      generalExaminations: null,
+      vitals: undefined,
+      anthropometry: null,
+      opdVisits: null,
+      opdNotes: null,
+      appTests: null,
+      deviceOrders: [
+        { orderID: 1, orderType: 'MTB', status: 'DONE', orderedOn: '2026-11-01', results: null },
+      ],
+      tbSuspected: null,
+      tbConfirmed: null,
+      profile: { ...REAL.profile, age: null, dateOfBirth: null },
+    } as unknown as ApiBeneficiaryDetail;
+    const c = toCase(sparse);
+    expect(c.id).toBe(String(REAL.caseID));
+    expect(c.summary.tbSymptoms).toEqual([]);
+    expect(c.cxrStatus).toBe('not-done');
+  });
+});
+
+describe('real values seen in the API (case 7)', () => {
+  const c = toCase({
+    ...REAL,
+    screenings: [
+      {
+        ...REAL.screenings[0],
+        symptomatic: 'Yes',
+        coughMoreThan2Weeks: true,
+        otherSymptoms: true,
+        otherSymptomsDetails: 'Night pain in the chest for 2 weeks',
+        keyPopulationRiskFactors: 'None of the above',
+        hivStatus: 'Non-reactive',
+      },
+    ],
+    generalExaminations: [{ ...EXAM, keyPopulationRiskFactors: 'None of the above' }],
+    opdVisits: [
+      {
+        chiefComplaints: [{ complaint: 'Cough', duration: 3, unitOfDuration: 'Weeks' }],
+        drugs: [],
+        prescriptions: [],
+      },
+    ],
+  } as unknown as ApiBeneficiaryDetail);
+
+  it('does not crash on a numeric chief-complaint duration and appends its unit', () => {
+    expect(c.summary.chiefComplaints[0]).toEqual({ complaint: 'Cough', duration: '3 Weeks' });
+  });
+
+  it('lists the other-symptom text, not "true"', () => {
+    expect(c.summary.tbSymptoms).toContain('Night pain in the chest for 2 weeks');
+    expect(c.summary.tbSymptoms).not.toContain(true as unknown as string);
+  });
+
+  it('"None of the above" is no risk factor', () => {
+    expect(c.summary.riskFactors).toEqual([]);
+  });
+
+  it('symptomatic "Yes" -> symptomatic, "No" -> asymptomatic', () => {
+    expect(c.tbSymptomStatus).toBe('symptomatic');
+    const no = toCase({
+      ...REAL,
+      screenings: [{ ...REAL.screenings[0], symptomatic: 'No', coughMoreThan2Weeks: false }],
+    } as unknown as ApiBeneficiaryDetail);
+    expect(no.tbSymptomStatus).toBe('asymptomatic');
   });
 });

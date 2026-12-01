@@ -16,8 +16,10 @@ const COUNTS: CaseCounts = {
   completed: 0,
 };
 
-function render(counts: Observable<CaseCounts>) {
-  const calls = { counts: 0 };
+const CXR_COUNTS: CaseCounts = { ...COUNTS, total: 9, pending: 6, completed: 3 };
+
+function render(counts: (aiInvalidCxr: boolean) => Observable<CaseCounts>) {
+  const asked: boolean[] = [];
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
@@ -25,9 +27,9 @@ function render(counts: Observable<CaseCounts>) {
       {
         provide: CasesService,
         useValue: {
-          counts: () => {
-            calls.counts++;
-            return counts;
+          counts: (aiInvalidCxr: boolean) => {
+            asked.push(aiInvalidCxr);
+            return counts(aiInvalidCxr);
           },
         },
       },
@@ -42,28 +44,26 @@ function render(counts: Observable<CaseCounts>) {
       (a) =>
         `${text(a.querySelector('span'))} | ${text(a.querySelector('h2'))} | ${text(a.querySelector('p'))}`,
     );
-  return { cards, calls };
+  return { cards, asked };
 }
 
+const both = (aiInvalidCxr: boolean) => of(aiInvalidCxr ? CXR_COUNTS : COUNTS);
+
 describe('HomeComponent cards', () => {
-  it("shows the Clinical Assessment card from the server's counts", () => {
-    const { cards } = render(of(COUNTS));
+  it('shows each card from its own counts', () => {
+    const { cards } = render(both);
     expect(cards()[0]).toBe('57 | Clinical Assessment | 57 pending · 0 completed');
+    expect(cards()[1]).toBe('9 | CXR Assessment | 6 pending · 3 completed');
   });
 
-  it('shows the CXR card with a badge and 0 pending / 0 completed (its count API is not there yet)', () => {
-    const { cards } = render(of(COUNTS));
-    expect(cards()[1]).toBe('0 | CXR Assessment | 0 pending · 0 completed');
+  it('asks the counts API with aiInvalidCxr false for Clinical Assessment and true for CXR', () => {
+    const { asked } = render(both);
+    expect(asked).toEqual([false, true]);
   });
 
-  it('makes exactly one request: the counts (nothing for the CXR card)', () => {
-    const { calls } = render(of(COUNTS));
-    expect(calls.counts).toBe(1);
-  });
-
-  it('keeps the CXR card at 0 when the counts call fails', () => {
-    const { cards } = render(throwError(() => new Error('down')));
-    expect(cards()[0]).toContain('Loading…');
-    expect(cards()[1]).toBe('0 | CXR Assessment | 0 pending · 0 completed');
+  it('keeps a card on Loading… when only its counts call fails', () => {
+    const { cards } = render((x) => (x ? throwError(() => new Error('down')) : of(COUNTS)));
+    expect(cards()[0]).toContain('57 pending');
+    expect(cards()[1]).toContain('Loading…');
   });
 });

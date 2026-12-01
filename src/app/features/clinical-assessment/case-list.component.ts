@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { toast } from 'ngx-sonner';
@@ -119,12 +127,6 @@ export class CaseListComponent {
     return { from, to: Math.min(total, from + Math.max(onPage, 1) - 1), total };
   });
 
-  /**
-   * Tab numbers are the server's totals for ALL beneficiaries, so they are only shown in the
-   * full list; the CXR section is a subset and has no server count yet.
-   */
-  protected readonly showCounts = computed(() => this.def().hasCounts);
-
   protected readonly sortOptions: { value: Sort; label: string }[] = [
     { value: 'oldest', label: 'Date listed (oldest first)' },
     { value: 'newest', label: 'Date listed (newest first)' },
@@ -160,7 +162,8 @@ export class CaseListComponent {
         }
       });
 
-    this.loadCounts();
+    // Tab numbers for this section (inputs are set after the constructor, so this runs as an effect).
+    effect(() => this.loadCounts());
 
     // Typing in the search box updates the URL once the user pauses.
     this.typed$
@@ -188,7 +191,9 @@ export class CaseListComponent {
   }
 
   private loadCounts(): void {
-    this.service.counts().subscribe({ next: (c) => this.counts.set(c), error: () => undefined });
+    this.service
+      .counts(this.def().aiInvalidCxr)
+      .subscribe({ next: (c) => this.counts.set(c), error: () => undefined });
   }
 
   protected onSearch(value: string): void {

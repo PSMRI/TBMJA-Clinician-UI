@@ -26,7 +26,7 @@ const rounded = (shape: Record<string, unknown>): number[] =>
 /** Order-independent summary of a document's marks: equal strings mean nothing changed. */
 export function annotationsFingerprint(list: ImageAnnotation[]): string {
   return JSON.stringify(
-    [...list]
+    [...(list ?? [])]
       .sort((a, b) => a.id.localeCompare(b.id))
       .map((a) => [a.id, a.comment, rounded(a.shape)]),
   );

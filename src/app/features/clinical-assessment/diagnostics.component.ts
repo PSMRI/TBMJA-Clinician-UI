@@ -16,40 +16,47 @@ import {
   DocumentAnnotations,
   ImageAnnotation,
 } from '../../core/models/case.model';
-import { orderTypeLabel } from './beneficiary-detail.mapper';
+import { humanize, orderTypeLabel } from './beneficiary-detail.mapper';
 import { CasesService } from './cases.service';
 import { documentFormat } from './document-format';
 import { DicomViewerComponent } from '../viewer/dicom-viewer/dicom-viewer.component';
 import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
+import { ZardSelectImports } from 'Common-UI/v2/ui/select';
+
+const orderedLabel = (iso: string): string => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? (iso ?? '')
+    : d.toLocaleString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+      });
+};
 
 /** PRD section B. Test results are strictly read-only here. */
 @Component({
   selector: 'app-diagnostics',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, DicomViewerComponent, ZardButtonComponent],
+  imports: [DatePipe, DicomViewerComponent, ZardButtonComponent, ZardSelectImports],
   template: `
     <div class="grid gap-6">
       @if (orders().length) {
         <div>
           <p class="mt-2 text-xs text-muted-foreground">Results</p>
-          <div class="mt-1 flex flex-wrap gap-2" role="tablist" aria-label="Investigation orders">
+          <z-select
+            class="mt-1 w-full sm:w-96"
+            aria-label="Investigation order"
+            [zValue]="'' + (order()?.orderID ?? '')"
+            (zSelectionChange)="pickedOrder.set(+$any($event))"
+          >
             @for (o of orders(); track o.orderID) {
-              <button
-                type="button"
-                role="tab"
-                class="rounded-full border px-3 py-1 text-sm transition-colors"
-                [class]="
-                  o.orderID === order().orderID
-                    ? 'border-primary bg-primary text-primary-foreground'
-                    : 'bg-card hover:bg-muted'
-                "
-                [attr.aria-selected]="o.orderID === order().orderID"
-                (click)="pickedOrder.set(o.orderID)"
-              >
-                {{ o.label }}
-              </button>
+              <z-select-item [zValue]="'' + o.orderID">{{ o.option }}</z-select-item>
             }
-          </div>
+          </z-select>
 
           @if (order(); as o) {
             <dl class="mt-3 grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
@@ -71,6 +78,18 @@ import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
                 <dt class="text-xs text-muted-foreground">Ordered on</dt>
                 <dd>{{ o.orderedOn | date: 'dd MMM yyyy, h:mm a' }}</dd>
               </div>
+              @if (o.results[0]?.resultSummary) {
+                <div>
+                  <dt class="text-xs text-muted-foreground">Result</dt>
+                  <dd>{{ o.results[0].resultSummary }}</dd>
+                </div>
+              }
+              @if (o.xrayState) {
+                <div>
+                  <dt class="text-xs text-muted-foreground">X-ray state</dt>
+                  <dd>{{ o.xrayState }}</dd>
+                </div>
+              }
               @if (o.reasonToClose) {
                 <div>
                   <dt class="text-xs text-muted-foreground">Reason closed</dt>
@@ -129,7 +148,7 @@ import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
                             <app-dicom-viewer
                               [dicomUrl]="link.downloadUrl"
                               [kind]="format === 'DICOM' ? 'dicom' : 'image'"
-                              [annotations]="annotations()[document()!.documentID]"
+                              [annotations]="annotations()[document()!.documentID] ?? []"
                               [canAnnotate]="canAnnotate()"
                               [author]="author()"
                               (annotationsChange)="
@@ -197,9 +216,21 @@ export class DiagnosticsComponent {
   readonly annotationsChange = output<DocumentAnnotations>();
   protected readonly d = computed(() => this.c().diagnostics);
 
-  /** One tag per device order, in the order the API sent them. */
+  /** The device orders for the dropdown, newest first by `orderedOn` (the first one is the default). */
   protected readonly orders = computed(() =>
-    this.c().deviceOrders.map((o) => ({ ...o, label: orderTypeLabel(o.orderType) })),
+    [...(this.c().deviceOrders ?? [])]
+      .sort((a, b) => (b.orderedOn ?? '').localeCompare(a.orderedOn ?? ''))
+      .map((o) => {
+        const label = orderTypeLabel(o.orderType);
+        return {
+          ...o,
+          results: o.results ?? [],
+          documents: o.documents ?? [],
+          label,
+          option: `${label} · ${orderedLabel(o.orderedOn)}`,
+          xrayState: humanize(o.results?.[0]?.xrayState),
+        };
+      }),
   );
   protected readonly pickedOrder = signal<number | null>(null);
   /** The clicked order; the first one until a tag is clicked (or when the picked one is gone). */

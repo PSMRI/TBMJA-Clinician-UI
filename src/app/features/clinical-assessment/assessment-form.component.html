@@ -1,4 +1,20 @@
 <form class="grid gap-6" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  @if (versions().length > 1) {
+    <z-form-field>
+      <z-form-label id="version-label">Assessment</z-form-label>
+      <z-select
+        class="w-full sm:w-96"
+        aria-labelledby="version-label"
+        [zValue]="version()?.id ?? ''"
+        (zSelectionChange)="selectVersion($any($event))"
+      >
+        @for (o of versionOptions(); track o.value) {
+          <z-select-item [zValue]="o.value">{{ o.label }}</z-select-item>
+        }
+      </z-select>
+    </z-form-field>
+  }
+
   <!-- Section 1: Header -->
   <fieldset class="grid gap-4 sm:grid-cols-3">
     <legend class="mb-3 text-sm font-semibold">1. Header</legend>

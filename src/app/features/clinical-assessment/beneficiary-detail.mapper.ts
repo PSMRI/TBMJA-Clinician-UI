@@ -450,6 +450,18 @@ export function toCase(
   const assessments = submitted.map(assessmentToRecord);
   const latestDraft = drafts[drafts.length - 1];
   const draft = latestDraft ? assessmentToPayload(latestDraft) : undefined;
+  // Every saved assessment, newest first by the API's own `lastSavedAt` (ties by id).
+  const savedAt = (a: ApiAssessmentDraft) => a.lastSavedAt ?? a.submittedAt ?? a.assessmentDate;
+  const versions = [...drafts, ...submitted]
+    .sort((a, b) => savedAt(b).localeCompare(savedAt(a)) || b.assessmentID - a.assessmentID)
+    .map((a) => ({
+      id: String(a.assessmentID),
+      draft: a.draft,
+      lastSavedAt: savedAt(a),
+      specialistName: a.doctorName,
+      payload: assessmentToPayload(a),
+      record: a.draft ? null : assessmentToRecord(a),
+    }));
   const lock = listing.inReview ?? null;
   const visits = buildVisits(d);
   // The beneficiary call's `draftEditable` is the only rule (missing = read-only).
@@ -483,6 +495,7 @@ export function toCase(
     cxrAvailable: !!diagnostics.cxr.imageUrl || !!diagnostics.cxr.result,
     advice: [],
     assessmentCount: assessments.length,
+    assessmentVersions: versions,
     // Marks on the images: a completed case shows its latest submitted assessment's. An open case
     // starts from the latest submitted assessment's marks (a re-review sees what was marked before),
     // with the open draft's marks replacing them image by image.

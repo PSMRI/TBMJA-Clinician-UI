@@ -167,18 +167,16 @@
             }
           }
 
-          @if (x.status === 'completed' && submittedAssessment(); as v) {
-            <p class="mb-4 text-xs text-muted-foreground">
-              Submitted by <b>{{ v.specialistName }}</b> ({{ v.specialistType }}) on
-              {{ v.submittedAt | date: 'dd MMM yyyy, h:mm a' }}. Read-only.
-            </p>
-            @for (id of [v.id]; track id) {
-              <app-assessment-form
-                [case]="x"
-                [specialist]="user"
-                [prefill]="v"
-                [editable]="false"
-              />
+          @if (x.status === 'completed' && submittedAssessment(); as latest) {
+            @if (form()?.version()?.record ?? latest; as v) {
+              <p class="mb-4 text-xs text-muted-foreground">
+                Submitted by <b>{{ v.specialistName }}</b> ({{ v.specialistType }}) on
+                {{ v.submittedAt | date: 'dd MMM yyyy, h:mm a' }}. Read-only.
+              </p>
+            }
+            <!-- Shows the newest saved assessment; a dropdown picks another one. -->
+            @for (id of [latest.id]; track id) {
+              <app-assessment-form [case]="x" [specialist]="user" [editable]="false" />
             }
           }
         }

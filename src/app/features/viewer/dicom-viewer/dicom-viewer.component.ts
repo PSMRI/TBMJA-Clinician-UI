@@ -166,7 +166,7 @@ export class DicomViewerComponent {
     // Draw the saved marks once the image is up (not again after a save - they're already there).
     effect(() => {
       const ready = this.status() === 'ready';
-      const saved = this.annotations();
+      const saved = this.annotations() ?? [];
       untracked(() => {
         this.lastReported = this.fingerprint(saved);
         if (ready && !this.restored) this.restore(saved);
@@ -334,7 +334,7 @@ export class DicomViewerComponent {
   /** Order-independent summary used to tell whether anything changed since the last save. */
   private fingerprint(list: ImageAnnotation[]): string {
     return JSON.stringify(
-      [...list]
+      [...(list ?? [])]
         .sort((a, b) => a.id.localeCompare(b.id))
         .map((a) => [a.id, a.comment, pointsOf(a.shape as unknown as ViewerShape)]),
     );

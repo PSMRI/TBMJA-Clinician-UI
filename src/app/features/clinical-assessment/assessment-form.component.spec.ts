@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
-import { Case, QUALITY_INADEQUATE_REMARK } from '../../core/models/case.model';
+import { Case } from '../../core/models/case.model';
 import { caseWithCxr, caseWithoutCxr } from '../../testing/case-fixtures';
 import { AssessmentFormComponent } from './assessment-form.component';
 
@@ -51,15 +51,21 @@ describe('AssessmentFormComponent (PRD rules)', () => {
     expect(f().controls.interpretation.controls.text.errors?.['maxlength']).toBeTruthy();
   });
 
-  it('quality = No disables everything except remarks and auto-fills the remark', () => {
+  it('quality = No disables everything except remarks and leaves the remark as it is', () => {
     setup(withCxr());
     f().controls.cxrQualityAdequate.setValue(false);
     expect(f().controls.interpretation.disabled).toBeTrue();
     expect(f().controls.notes.disabled).toBeTrue();
     expect(f().controls.outcome.disabled).toBeTrue();
     expect(f().controls.remarks.enabled).toBeTrue();
-    expect(f().controls.remarks.value).toBe(QUALITY_INADEQUATE_REMARK);
+    expect(f().controls.remarks.value).toBe('');
     expect(f().valid).toBeTrue(); // can submit with nothing else
+
+    f().controls.remarks.setValue('Blurry image');
+    f().controls.cxrQualityAdequate.setValue(true);
+    f().controls.cxrQualityAdequate.setValue(false);
+    expect(f().controls.remarks.value).toBe('Blurry image');
+    f().controls.remarks.setValue('');
 
     f().controls.cxrQualityAdequate.setValue(true);
     expect(f().controls.notes.enabled).toBeTrue();
@@ -81,13 +87,71 @@ describe('AssessmentFormComponent (PRD rules)', () => {
     expect(f().controls.advice.disabled).toBeTrue();
   });
 
-  it('beneficiaries without a CXR: CXR-specific fields disabled, notes/outcome still available', () => {
+  describe('saved assessments (dropdown)', () => {
+    const payload = (notes: string, date = '2026-11-20') => ({
+      assessmentDate: date,
+      cxrQualityAdequate: true,
+      interpretationOptions: [],
+      interpretationText: 'Seen',
+      notes,
+      outcome: 'normal' as const,
+      advice: [],
+      otherInvestigationDetails: '',
+      remarks: '',
+    });
+    const version = (id: string, draft: boolean, lastSavedAt: string, notes: string) => ({
+      id,
+      draft,
+      lastSavedAt,
+      specialistName: 'Dr Y',
+      payload: payload(notes),
+      record: null,
+    });
+
+    it('a re-review case starts from its newest saved assessment (today as the date)', () => {
+      setup({
+        ...withCxr(),
+        draftEditable: true,
+        assessmentVersions: [
+          version('2', false, '2026-11-25T10:00:00', 'Newest notes here'),
+          version('1', false, '2026-11-20T10:00:00', 'Older notes here'),
+        ],
+      });
+      expect(f().controls.notes.value).toBe('Newest notes here');
+      expect(f().controls.assessmentDate.value).toBe(new Date().toLocaleDateString('en-CA'));
+      expect(cmp.version()?.id).toBe('2');
+    });
+
+    it('picking another assessment fills the form with it', () => {
+      setup({
+        ...withCxr(),
+        assessmentVersions: [
+          version('2', true, '2026-11-25T10:00:00', 'Newest notes here'),
+          version('1', false, '2026-11-20T10:00:00', 'Older notes here'),
+        ],
+      });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (cmp as any).selectVersion('1');
+      expect(f().controls.notes.value).toBe('Older notes here');
+      expect(cmp.version()?.id).toBe('1');
+    });
+  });
+
+  it('beneficiaries without a CXR are treated as quality adequate = No (only remarks, not auto-filled)', () => {
     setup(withoutCxr());
     expect(f().controls.cxrQualityAdequate.disabled).toBeTrue();
     expect(f().controls.interpretation.disabled).toBeTrue();
-    expect(f().controls.notes.enabled).toBeTrue();
-    expect(f().controls.outcome.enabled).toBeTrue();
+    expect(f().controls.notes.disabled).toBeTrue();
+    expect(f().controls.outcome.disabled).toBeTrue();
+    expect(f().controls.remarks.value).toBe('');
+    expect(f().valid).toBeTrue();
     expect(fixture.nativeElement.textContent).toContain('CXR not available');
+    const spy = spyOn(cmp.submitted, 'emit');
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (cmp as any).submit();
+    expect(spy).toHaveBeenCalledWith(
+      jasmine.objectContaining({ cxrQualityAdequate: false, remarks: '' }),
+    );
   });
 
   it('assessment date: not in the future and not before the latest evidence date', () => {

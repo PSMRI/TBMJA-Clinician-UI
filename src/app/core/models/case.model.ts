@@ -754,6 +754,21 @@ export interface AssessmentRecord extends AssessmentPayload {
 }
 
 /**
+ * One saved assessment of the visit (a draft or a submitted one), for the form's "which assessment"
+ * dropdown. The list is sorted newest first by the API's `lastSavedAt`; the first one is the default.
+ */
+export interface AssessmentVersion {
+  id: string;
+  draft: boolean;
+  /** `lastSavedAt`, else the submit time / assessment date when the API left it out. */
+  lastSavedAt: string;
+  specialistName: string;
+  payload: AssessmentPayload;
+  /** The submitted assessment's details (who / when); null for a draft. */
+  record: AssessmentRecord | null;
+}
+
+/**
  * Everything the beneficiary page shows. Built from the detail API (see beneficiary-detail.mapper.ts),
  * so unlike {@link CaseListItem} the identity fields may be missing (e.g. no age recorded).
  */
@@ -788,6 +803,8 @@ export interface Case extends Omit<
   diagnostics: Diagnostics;
   /** Submitted visits, oldest first. */
   assessments: AssessmentRecord[];
+  /** Every saved assessment of the visit (drafts too), newest first by `lastSavedAt`. */
+  assessmentVersions: AssessmentVersion[];
   /** Stored marks per image (documentID): the open draft's, or the latest submitted assessment's. */
   savedMarks: Record<number, ImageAnnotation[]>;
   /** The visit the page shows; sent as `visitCode` with the assessment draft / submit. */
@@ -800,5 +817,3 @@ export interface Case extends Omit<
 }
 
 export const NO_PHONE = '9999999999';
-export const QUALITY_INADEQUATE_REMARK =
-  'Quality of CXR is inadequate and needs to get CXR done again';

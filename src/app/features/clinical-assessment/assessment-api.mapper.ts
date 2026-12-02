@@ -156,7 +156,8 @@ export function assessmentToPayload(a: ApiAssessmentDraft): AssessmentPayload {
   if (a.adviceOtherInvestigations) advice.push('other');
   return {
     assessmentDate: a.assessmentDate,
-    cxrQualityAdequate: a.cxrAvailable ? a.cxrQualityAdequate : null,
+    // No CXR counts as "quality adequate: No".
+    cxrQualityAdequate: a.cxrAvailable ? a.cxrQualityAdequate : false,
     // The API stores one string; the form's chips cannot be recovered from it, so it is shown as text.
     interpretationOptions: [],
     interpretationText: a.cxrInterpretation ?? '',

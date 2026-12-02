@@ -24,10 +24,10 @@ import {
   ADVICE_LABELS,
   Advice,
   AssessmentPayload,
+  AssessmentVersion,
   Case,
   OUTCOME_LABELS,
   Outcome,
-  QUALITY_INADEQUATE_REMARK,
 } from '../../core/models/case.model';
 import { ClinicalSpecialist } from '../../core/models/user.model';
 import { ZardCheckboxComponent } from 'Common-UI/v2/ui/checkbox';
@@ -40,12 +40,23 @@ import { ConfirmationService } from '../../core/services/confirmation.service';
 import { AssistedTextareaComponent } from '../../shared/components/assisted-textarea.component';
 
 /**
- * PRD note: Section 2 is enabled only when a CXR is available, but cases listed because a CXR
- * could not be done (pregnancy, children 3-14, ...) must still be assessable. With this `false`
- * only the CXR-specific fields (quality, interpretation) are disabled for them; set `true` to
- * follow the PRD text literally (whole section locked without a CXR). Confirm with product.
+ * A case without a CXR is treated as "Is the quality of CXR adequate? No": only Remarks can be
+ * entered (nothing is filled in for the doctor), and on submit the case moves to Pending > Re-review.
  */
-const REQUIRE_CXR_FOR_ASSESSMENT = false;
+
+const savedLabel = (iso: string): string => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? iso
+    : d.toLocaleString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+      });
+};
 
 const localIso = (d = new Date()): string => {
   const p = (n: number) => String(n).padStart(2, '0');
@@ -130,6 +141,19 @@ export class AssessmentFormComponent implements OnInit {
   });
 
   protected readonly today = localIso();
+
+  /** Every saved assessment of the visit, newest first (by `lastSavedAt`). */
+  protected readonly versions = computed(() => this.case().assessmentVersions ?? []);
+  /** The assessment the form shows: the newest one until the doctor picks another. */
+  readonly version = signal<AssessmentVersion | null>(null);
+  protected readonly versionOptions = computed(() =>
+    this.versions().map((v) => ({
+      value: v.id,
+      label: `${v.draft ? 'Draft' : 'Submitted'} · ${savedLabel(v.lastSavedAt)}${
+        v.specialistName ? ' · ' + v.specialistName : ''
+      }`,
+    })),
+  );
   /** Assessment cannot pre-date the latest of TB screening, CXR and NAAT dates (PRD). */
   protected readonly minDate = computed(() => {
     const c = this.case();
@@ -143,7 +167,7 @@ export class AssessmentFormComponent implements OnInit {
   });
 
   protected readonly qualityInadequate = computed(
-    () => this.case().cxrAvailable && this.qualityValue() === false,
+    () => !this.case().cxrAvailable || this.qualityValue() === false,
   );
   protected readonly cxrMissing = computed(() => !this.case().cxrAvailable);
 
@@ -174,19 +198,12 @@ export class AssessmentFormComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    const draft = this.prefill() ?? this.case().draft;
-    if (draft) {
-      this.form.patchValue({
-        assessmentDate: draft.assessmentDate,
-        cxrQualityAdequate: draft.cxrQualityAdequate ?? true,
-        interpretation: { options: draft.interpretationOptions, text: draft.interpretationText },
-        notes: draft.notes,
-        outcome: draft.outcome,
-        advice: draft.advice,
-        otherDetails: draft.otherInvestigationDetails,
-        remarks: draft.remarks,
-      });
-    }
+    // Default: the newest saved assessment (a draft, or the last submitted one when the case came
+    // back for re-review), unless the page handed in values to show.
+    const latest = this.prefill() ? null : (this.versions()[0] ?? null);
+    this.version.set(latest);
+    const draft = this.prefill() ?? (latest ? this.payloadOf(latest) : this.case().draft);
+    if (draft) this.fill(draft);
     this.syncState();
     this.initial = JSON.stringify(this.form.getRawValue());
     this.form.markAsPristine();
@@ -203,6 +220,48 @@ export class AssessmentFormComponent implements OnInit {
     this.form.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.unsaved.set(true));
+  }
+
+  /** A saved assessment's values; a submitted one reopened for editing starts on today's date. */
+  private payloadOf(v: AssessmentVersion): AssessmentPayload {
+    return v.draft || !this.editable() ? v.payload : { ...v.payload, assessmentDate: localIso() };
+  }
+
+  private fill(draft: AssessmentPayload): void {
+    this.form.patchValue({
+      assessmentDate: draft.assessmentDate,
+      cxrQualityAdequate: draft.cxrQualityAdequate ?? true,
+      interpretation: { options: draft.interpretationOptions, text: draft.interpretationText },
+      notes: draft.notes,
+      outcome: draft.outcome,
+      advice: draft.advice,
+      otherDetails: draft.otherInvestigationDetails,
+      remarks: draft.remarks,
+    });
+  }
+
+  /** The "assessment" dropdown: show another saved assessment's values in the form. */
+  protected selectVersion(id: string): void {
+    const v = this.versions().find((x) => x.id === id);
+    if (!v || v.id === this.version()?.id) return;
+    const apply = () => {
+      this.version.set(v);
+      this.fill(this.payloadOf(v));
+      this.syncState();
+      this.initial = JSON.stringify(this.form.getRawValue());
+      this.form.markAsPristine();
+      this.unsaved.set(false);
+    };
+    if (!this.form.dirty) return apply();
+    this.confirmation
+      .confirm('Switch assessment?', 'Your unsaved changes in the form will be lost.', {
+        okText: 'Switch',
+        cancelText: 'Keep editing',
+        variant: 'warning',
+      })
+      .subscribe((yes) => {
+        if (yes) apply();
+      });
   }
 
   hasUnsavedChanges(): boolean {
@@ -278,25 +337,16 @@ export class AssessmentFormComponent implements OnInit {
   private syncState(): void {
     const f = this.form.controls;
     const hasCxr = this.case().cxrAvailable;
-    const qualityOk = !hasCxr || f.cxrQualityAdequate.value !== false;
-    const canAssess = qualityOk && (hasCxr || !REQUIRE_CXR_FOR_ASSESSMENT);
+    const qualityOk = hasCxr && f.cxrQualityAdequate.value !== false;
+    const canAssess = qualityOk;
     const inconclusive = canAssess && f.outcome.value === 'inconclusive';
 
     this.toggleEnabled(f.cxrQualityAdequate, hasCxr);
-    this.toggleEnabled(f.interpretation, hasCxr && qualityOk);
+    this.toggleEnabled(f.interpretation, qualityOk);
     this.toggleEnabled(f.notes, canAssess);
     this.toggleEnabled(f.outcome, canAssess);
     this.toggleEnabled(f.advice, inconclusive);
     this.toggleEnabled(f.otherDetails, inconclusive && f.advice.value.includes('other'));
-
-    // Inadequate quality: an empty remarks is auto-filled (PRD). Switching back removes only that auto text.
-    const remarks = f.remarks;
-    if (hasCxr && f.cxrQualityAdequate.value === false) {
-      // Only fill an empty field: a saved draft / submitted visit keeps the remarks it was saved with.
-      if (!remarks.value.trim()) remarks.setValue(QUALITY_INADEQUATE_REMARK, { emitEvent: false });
-    } else if (remarks.value === QUALITY_INADEQUATE_REMARK) {
-      remarks.setValue('', { emitEvent: false });
-    }
   }
 
   private toggleEnabled(c: AbstractControl, on: boolean): void {
@@ -310,7 +360,12 @@ export class AssessmentFormComponent implements OnInit {
     const interp = f.interpretation;
     return {
       assessmentDate: f.assessmentDate.value,
-      cxrQualityAdequate: f.cxrQualityAdequate.enabled ? f.cxrQualityAdequate.value : null,
+      // No CXR counts as "quality adequate: No".
+      cxrQualityAdequate: !this.case().cxrAvailable
+        ? false
+        : f.cxrQualityAdequate.enabled
+          ? f.cxrQualityAdequate.value
+          : null,
       interpretationOptions: interp.enabled ? interp.controls.options.value : [],
       interpretationText: interp.enabled ? interp.controls.text.value.trim() : '',
       notes: f.notes.enabled ? f.notes.value.trim() : '',

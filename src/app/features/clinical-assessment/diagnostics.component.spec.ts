@@ -32,6 +32,7 @@ const order = (
   orderID: number,
   orderType: string,
   documents: ApiDeviceOrder['documents'] = [],
+  over: Partial<ApiDeviceOrder> = {},
 ): ApiDeviceOrder => ({
   orderID,
   orderType,
@@ -41,13 +42,14 @@ const order = (
   results: [
     {
       resultType: orderType,
-      resultSummary: 'SUMMARY-SHOULD-NOT-SHOW',
-      xrayState: null,
+      resultSummary: 'Suspected TB',
+      xrayState: 'ABNORMAL',
       naatState: null,
       receivedOn: null,
     },
   ],
   documents,
+  ...over,
 });
 
 const link = (over: Partial<ApiDocumentLink> = {}): ApiDocumentLink => ({
@@ -93,18 +95,28 @@ describe('DiagnosticsComponent - orders and documents', () => {
     return { fixture, el, tabs, asked };
   }
 
-  it('lists the orders as formatted tags under "Results", side by side', () => {
-    const { tabs, el } = setup([order(1, 'MTB'), order(2, 'XRAY_CHEST')]);
-    expect(tabs('Investigation orders').map((t) => t.textContent?.trim())).toEqual([
-      'MTB',
-      'Chest X-ray',
+  it('lists the orders in a dropdown, newest first by orderedOn, the newest selected', () => {
+    const { el, fixture } = setup([
+      order(1, 'MTB', [], { orderedOn: '2026-11-01T10:00:00' }),
+      order(2, 'XRAY_CHEST', [], { orderedOn: '2026-11-29T10:00:00' }),
     ]);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const orders = (fixture.componentInstance as any).orders() as { label: string }[];
+    expect(orders.map((o) => o.label)).toEqual(['Chest X-ray', 'MTB']);
+    expect(el.querySelector('z-select[aria-label="Investigation order"]')).toBeTruthy();
+    expect(el.querySelector('dl dd')?.textContent?.trim()).toBe('Chest X-ray');
     expect(el.textContent).toContain('Results');
   });
 
-  it('no longer shows the individual results of an order', () => {
-    const { el } = setup([order(1, 'MTB')]);
-    expect(el.textContent).not.toContain('SUMMARY-SHOULD-NOT-SHOW');
+  it('shows the first result of the order: its summary and X-ray state', () => {
+    const { el } = setup([order(1, 'XRAY_CHEST')]);
+    expect(el.textContent).toContain('Suspected TB');
+    expect(el.textContent).toContain('Abnormal');
+  });
+
+  it('copes with an order that has no results', () => {
+    const { el } = setup([order(1, 'MTB', [], { results: [] })]);
+    expect(el.textContent).not.toContain('X-ray state');
   });
 
   it('shows a tag per document, labelled with its type', () => {

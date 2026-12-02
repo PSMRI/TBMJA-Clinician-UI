@@ -43,6 +43,7 @@ export function buildCase(over: Partial<Case> = {}): Case {
       naat: { result: 'Negative', date: '2026-11-13T10:00:00' },
     },
     assessments: [],
+    assessmentVersions: [],
     savedMarks: {},
     visitCode: null,
     visits: [],

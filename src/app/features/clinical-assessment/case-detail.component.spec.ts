@@ -34,12 +34,26 @@ const record = (n: number, over: Partial<AssessmentRecord> = {}): AssessmentReco
   ...over,
 });
 
+/** The form's assessment list for submitted records, newest first by `lastSavedAt`. */
+const versionsOf = (...records: AssessmentRecord[]): Case['assessmentVersions'] =>
+  records
+    .map((r) => ({
+      id: r.id,
+      draft: false,
+      lastSavedAt: r.submittedAt,
+      specialistName: r.specialistName,
+      payload: r,
+      record: r,
+    }))
+    .sort((a, b) => b.lastSavedAt.localeCompare(a.lastSavedAt));
+
 /** An open (re-review) case with two submitted visits, and no X-ray image so the viewer stays out of the test. */
 const openCase = (): Case =>
   buildCase({
     status: 'pending',
     pendingType: 're-review',
     assessments: [record(1), record(2, { outcome: 'normal', advice: [] })],
+    assessmentVersions: versionsOf(record(1), record(2, { outcome: 'normal', advice: [] })),
     hasDraft: false,
     visitCode: 20,
     visits: [
@@ -251,7 +265,8 @@ describe('CaseDetailComponent - visit dropdown', () => {
   });
 
   it('Submit with an invalid form opens the assessment section and sends nothing', async () => {
-    await open(openCase());
+    // No saved assessment to start from: the form is blank, so it is invalid.
+    await open({ ...openCase(), assessmentVersions: [] });
     cmp().formOpen.set(false);
     fixture.detectChanges();
     press('Submit');

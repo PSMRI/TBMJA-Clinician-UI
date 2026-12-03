@@ -13,6 +13,7 @@ const loginData = (over: Partial<LoginData> = {}): LoginData => ({
   fullName: 'Dr. Priya Sharma',
   isAuthenticated: true,
   Status: 'Active',
+  Previlege: [{ Role: 'Clinical Specialist', Service: 'Stop TB' }],
   previlegeObj: [
     {
       providerServiceMapID: 1,
@@ -126,10 +127,45 @@ describe('AuthService (Common-API login flow)', () => {
   });
 
   it('validates the session against user/getLoginResponse', () => {
-    let ok: boolean | undefined;
+    let ok: string | undefined;
     auth.validateSession().subscribe((v) => (ok = v));
-    http.expectOne(url('user/getLoginResponse')).flush({ statusCode: 200, data: true });
-    expect(ok).toBeTrue();
+    http
+      .expectOne(url('user/getLoginResponse'))
+      .flush({ statusCode: 200, data: { Previlege: [{ Role: 'Clinical Specialist' }] } });
+    expect(ok).toBe('valid');
+  });
+
+  it('flags a session without the Clinical Specialist role as forbidden', () => {
+    let ok: string | undefined;
+    auth.validateSession().subscribe((v) => (ok = v));
+    http
+      .expectOne(url('user/getLoginResponse'))
+      .flush({ statusCode: 200, data: { Previlege: [{ Role: 'Nurse' }] } });
+    expect(ok).toBe('forbidden');
+  });
+
+  it('refuses a login without the Clinical Specialist role, ends the session and keeps nothing', () => {
+    let outcome: { kind: string; message?: string } | undefined;
+    auth.login('doctor', 'x').subscribe((o) => (outcome = o));
+    http
+      .expectOne(url('user/userAuthenticate'))
+      .flush({ statusCode: 200, data: loginData({ Previlege: [{ Role: 'Nurse' }] }) });
+    http.expectOne(url('user/userLogout')).flush({ statusCode: 200, data: 'ok' });
+    expect(outcome?.kind).toBe('error');
+    expect(outcome?.message).toContain('not authorized');
+    expect(auth.token).toBeNull();
+    expect(auth.isLoggedIn()).toBeFalse();
+  });
+
+  it('refuses the login even when the logout call fails', () => {
+    let kind: string | undefined;
+    auth.login('doctor', 'x').subscribe((o) => (kind = o.kind));
+    http
+      .expectOne(url('user/userAuthenticate'))
+      .flush({ statusCode: 200, data: loginData({ Previlege: [] }) });
+    http.expectOne(url('user/userLogout')).error(new ProgressEvent('error'));
+    expect(kind).toBe('error');
+    expect(auth.token).toBeNull();
   });
 
   it('logout calls user/userLogout and wipes the local session', () => {

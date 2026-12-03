@@ -39,6 +39,8 @@ export interface LoginData {
   /** "new" on a user's first login (MMU-UI then forces security-question setup). */
   Status?: string;
   previlegeObj: Privilege[] | null;
+  /** The user's roles per service (the AMRIT spelling is "Previlege"); also in user/getLoginResponse. */
+  Previlege?: { Role?: string; Service?: string }[] | null;
 }
 
 /** Result of a login attempt, with the backend's quirks folded into three cases. */

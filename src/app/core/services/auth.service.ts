@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { Observable, map, tap } from 'rxjs';
+import { Observable, catchError, finalize, map, of, switchMap, tap } from 'rxjs';
 import { SessionStorageService } from 'Common-UI/v2/registrar/services/session-storage.service';
 import { environment } from '../../../environments/environment';
 import { encryptPassword } from '../auth/password-crypto';
@@ -23,6 +23,19 @@ export const ALREADY_LOGGED_IN_MESSAGE =
   'You are already logged in,please confirm to logout from other device and login again';
 const NO_PRIVILEGE_MESSAGE =
   'Seems you are logged in from somewhere else, Logout from there & try back in.';
+
+/** The only role allowed into this platform. */
+export const REQUIRED_ROLE = 'Clinical Specialist';
+export const NOT_AUTHORIZED_MESSAGE = 'You are not authorized to access this platform.';
+
+/** Whether the login / session response lists the Clinical Specialist role in its `Previlege` array. */
+export function hasRequiredRole(data: Pick<LoginData, 'Previlege'> | null | undefined): boolean {
+  const wanted = REQUIRED_ROLE.toLowerCase();
+  return (data?.Previlege ?? []).some((p) => p?.Role?.trim().toLowerCase() === wanted);
+}
+
+/** Result of the server-side session check. */
+export type SessionCheck = 'valid' | 'invalid' | 'forbidden';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -55,18 +68,24 @@ export class AuthService {
         doLogout,
       })
       .pipe(
-        map((res): LoginOutcome => {
+        switchMap((res): Observable<LoginOutcome> => {
           if (res.statusCode === 200) {
             const data = res.data;
-            if (data?.previlegeObj?.[0]) {
-              return { kind: 'ok', user: this.establishSession(data, userName) };
+            if (data && !hasRequiredRole(data)) {
+              // The server already opened a session: end it, keep nothing locally.
+              return this.endSessionOf(data.key).pipe(
+                map((): LoginOutcome => ({ kind: 'error', message: NOT_AUTHORIZED_MESSAGE })),
+              );
             }
-            return { kind: 'error', message: NO_PRIVILEGE_MESSAGE };
+            if (data?.previlegeObj?.[0]) {
+              return of({ kind: 'ok', user: this.establishSession(data, userName) });
+            }
+            return of({ kind: 'error', message: NO_PRIVILEGE_MESSAGE });
           }
           if (res.statusCode === 5002 && res.errorMessage === ALREADY_LOGGED_IN_MESSAGE) {
-            return { kind: 'already-logged-in', message: res.errorMessage };
+            return of({ kind: 'already-logged-in', message: res.errorMessage });
           }
-          return { kind: 'error', message: res.errorMessage ?? 'Login failed.' };
+          return of({ kind: 'error', message: res.errorMessage ?? 'Login failed.' });
         }),
       );
   }
@@ -79,14 +98,31 @@ export class AuthService {
   }
 
   /** Server-side check used by the route guard (MMU-UI's validateSessionKey). */
-  validateSession(): Observable<boolean> {
+  validateSession(): Observable<SessionCheck> {
     return this.http
-      .post<ApiResponse<boolean>>(
+      .post<ApiResponse<boolean | Pick<LoginData, 'Previlege'>>>(
         `${this.api}user/getLoginResponse`,
         {},
         { headers: { [SKIP_ERROR_DIALOG]: '1' } }, // the guard just redirects to /login when it fails
       )
-      .pipe(map((res) => res.statusCode === 200 && !!res.data));
+      .pipe(
+        map((res): SessionCheck => {
+          if (res.statusCode !== 200 || !res.data) return 'invalid';
+          // The response carries the roles; a bare `true` (older servers) has none to check.
+          return typeof res.data === 'object' && !hasRequiredRole(res.data) ? 'forbidden' : 'valid';
+        }),
+      );
+  }
+
+  /** Ends the server session of `token` (best effort) and wipes the local one. */
+  endSessionOf(token?: string): Observable<unknown> {
+    if (token) sessionStorage.setItem(KEY_TOKEN, token);
+    return this.http
+      .post(`${this.api}user/userLogout`, '', { headers: { [SKIP_ERROR_DIALOG]: '1' } })
+      .pipe(
+        catchError(() => of(null)),
+        finalize(() => this.clearSession()),
+      );
   }
 
   logout(): Observable<unknown> {

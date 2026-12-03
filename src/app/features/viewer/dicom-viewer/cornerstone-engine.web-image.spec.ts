@@ -81,6 +81,37 @@ describe('CornerstoneEngine - PNG / JPEG', () => {
     });
   }
 
+  it('the scroll wheel zooms (up = in, down = out, within limits) and does not scroll the page', async () => {
+    const { el, handle } = await mount(png('#202020', '#e0e0e0'));
+    const zoom = () =>
+      (getEnabledElement(el)!.viewport as unknown as { getZoom(): number }).getZoom();
+    const wheel = (deltaY: number) => {
+      const e = new WheelEvent('wheel', {
+        deltaY,
+        clientX: el.getBoundingClientRect().left + 100,
+        clientY: el.getBoundingClientRect().top + 80,
+        bubbles: true,
+        cancelable: true,
+      });
+      el.dispatchEvent(e);
+      return e;
+    };
+    const start = zoom();
+    expect(wheel(-300).defaultPrevented).toBeTrue();
+    const zoomedIn = zoom();
+    expect(zoomedIn).toBeGreaterThan(start);
+    wheel(600);
+    expect(zoom()).toBeLessThan(zoomedIn);
+    for (let i = 0; i < 40; i++) wheel(-1000);
+    expect(zoom()).toBeLessThanOrEqual(30.001); // MAX_ZOOM
+    for (let i = 0; i < 80; i++) wheel(1000);
+    expect(zoom()).toBeGreaterThanOrEqual(0.499); // MIN_ZOOM
+    handle.destroy();
+    // No longer hijacks the wheel once the viewer is gone.
+    expect(wheel(-300).defaultPrevented).toBeFalse();
+    el.remove();
+  });
+
   it('rejects a file that is not an image', async () => {
     await expectAsync(mount('data:image/png;base64,AAAA')).toBeRejected();
   });

@@ -8,26 +8,33 @@
     role="toolbar"
     aria-label="Image tools"
   >
-    @for (t of tools(); track t.id) {
-      <button
-        type="button"
-        class="rounded px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-40"
-        [class]="
-          activeTool() === t.id
-            ? 'bg-primary text-primary-foreground'
-            : 'text-neutral-200 hover:bg-white/10'
-        "
-        [attr.aria-pressed]="activeTool() === t.id"
-        [disabled]="status() !== 'ready'"
-        (click)="select(t.id)"
-      >
-        {{ t.label }}
-      </button>
+    @for (g of toolGroups(); track g.label) {
+      <div class="flex items-center gap-1" role="group" [attr.aria-label]="g.label">
+        <span class="px-1 text-[11px] uppercase tracking-wide text-neutral-400">{{ g.label }}</span>
+        @for (t of g.tools; track t.id) {
+          <button
+            type="button"
+            class="rounded px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-40"
+            [class]="
+              activeTool() === t.id
+                ? 'bg-primary text-primary-foreground'
+                : 'text-neutral-200 hover:bg-white/10'
+            "
+            [attr.aria-pressed]="activeTool() === t.id"
+            [title]="t.hint"
+            [disabled]="status() !== 'ready'"
+            (click)="select(t.id)"
+          >
+            {{ t.label }}
+          </button>
+        }
+      </div>
+      <span class="mx-1 h-6 w-px bg-white/20" aria-hidden="true"></span>
     }
-    <span class="mx-1 h-5 w-px bg-white/20"></span>
     <button
       type="button"
       class="rounded px-3 py-1.5 text-xs font-medium text-neutral-200 hover:bg-white/10 disabled:opacity-40"
+      title="Swap black and white"
       [class.bg-white/20]="inverted()"
       [attr.aria-pressed]="inverted()"
       [disabled]="status() !== 'ready'"
@@ -43,9 +50,7 @@
     >
       Reset
     </button>
-    <span class="ml-auto hidden text-[11px] text-neutral-400 lg:inline"
-      >Left: tool · Right-drag: zoom · Middle-drag: pan</span
-    >
+    <span class="ml-auto text-[11px] text-neutral-400">Scroll or pinch to zoom</span>
     @if (savedItems().length || canAnnotate()) {
       <button
         type="button"
@@ -70,7 +75,11 @@
 
   <div #area class="relative min-h-0 flex-1 overflow-hidden">
     <!-- Cornerstone owns this element; keep it free of Angular bindings. -->
-    <div #viewport class="absolute inset-0" (contextmenu)="$event.preventDefault()"></div>
+    <div
+      #viewport
+      class="absolute inset-0 touch-none"
+      (contextmenu)="$event.preventDefault()"
+    ></div>
 
     <!-- Numbered markers on the marks -->
     @for (i of savedItems(); track i.uid) {

@@ -29,6 +29,10 @@ export function isPresignedUrl(url: string | undefined): boolean {
   return /[?&](x-amz-signature|x-amz-credential|sig)=/i.test(url ?? '');
 }
 
+/** Zoom limits of the scroll wheel, relative to the fitted image (1 = whole image visible). */
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 30;
+
 /** Local (PNG / JPEG) images by id; the viewport asks the metadata provider about them like any image. */
 const localImages = new Map<string, { gray: boolean; rows: number; columns: number }>();
 
@@ -282,9 +286,21 @@ export class CornerstoneEngine {
     // Right button = zoom, middle = pan, always available whatever the left-click tool is.
     const zoom = tools.find((t) => t.id === 'zoom');
     const pan = tools.find((t) => t.id === 'pan');
-    const secondary: { name: string; binding: number }[] = [];
-    if (zoom) secondary.push({ name: zoom.tool.toolName, binding: MouseBindings.Secondary });
-    if (pan) secondary.push({ name: pan.tool.toolName, binding: MouseBindings.Auxiliary });
+    // Zoom also answers a two-finger pinch (which pans along with it); the wheel is handled below.
+    const secondary: {
+      name: string;
+      bindings: { mouseButton?: number; numTouchPoints?: number }[];
+    }[] = [];
+    if (zoom)
+      secondary.push({
+        name: zoom.tool.toolName,
+        bindings: [{ mouseButton: MouseBindings.Secondary }, { numTouchPoints: 2 }],
+      });
+    if (pan)
+      secondary.push({
+        name: pan.tool.toolName,
+        bindings: [{ mouseButton: MouseBindings.Auxiliary }],
+      });
 
     const activate = (def: ViewerToolDef) => {
       // Passivate everything that isn't a fixed secondary binding, then bind the chosen tool to left-click.
@@ -293,15 +309,12 @@ export class CornerstoneEngine {
           group.setToolPassive(t.tool.toolName);
       }
       // A tool bound to several buttons needs all of them in one call.
-      const own = secondary
-        .filter((s) => s.name === def.tool.toolName)
-        .map((s) => ({ mouseButton: s.binding }));
+      const own = secondary.filter((s) => s.name === def.tool.toolName).flatMap((s) => s.bindings);
       group.setToolActive(def.tool.toolName, {
         bindings: [{ mouseButton: MouseBindings.Primary }, ...own],
       });
       for (const s of secondary) {
-        if (s.name !== def.tool.toolName)
-          group.setToolActive(s.name, { bindings: [{ mouseButton: s.binding }] });
+        if (s.name !== def.tool.toolName) group.setToolActive(s.name, { bindings: s.bindings });
       }
     };
     // Boxes / ovals carry the doctor's comment (shown by the app), not pixel statistics: the image
@@ -355,6 +368,27 @@ export class CornerstoneEngine {
       throw err;
     }
 
+    // Scroll wheel = zoom towards the pointer (the library's zoom tool has no wheel binding).
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = element.getBoundingClientRect();
+      const at: Types.Point2 = [e.clientX - rect.left, e.clientY - rect.top];
+      const lines = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
+      const factor = Math.exp(-e.deltaY * lines * 0.0015);
+      const before = viewport.canvasToWorld(at);
+      viewport.setZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, viewport.getZoom() * factor)));
+      const after = viewport.canvasToWorld(at);
+      const cam = viewport.getCamera();
+      // Keep the point under the pointer where it was.
+      const shift = [before[0] - after[0], before[1] - after[1], before[2] - after[2]];
+      viewport.setCamera({
+        position: cam.position!.map((v, i) => v + shift[i]) as Types.Point3,
+        focalPoint: cam.focalPoint!.map((v, i) => v + shift[i]) as Types.Point3,
+      });
+      viewport.render();
+    };
+    element.addEventListener('wheel', onWheel, { passive: false });
+
     return {
       setPrimaryTool: (toolId) => {
         const def = tools.find((t) => t.id === toolId);
@@ -382,6 +416,7 @@ export class CornerstoneEngine {
         return () => element.removeEventListener(CoreEnums.Events.IMAGE_RENDERED, cb);
       },
       destroy: () => {
+        element.removeEventListener('wheel', onWheel);
         this.clearShapes(element, tools);
         this.teardown(engine, toolGroupId);
       },

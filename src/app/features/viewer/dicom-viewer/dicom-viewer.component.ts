@@ -86,6 +86,15 @@ export class DicomViewerComponent {
   protected readonly tools = computed(() =>
     enabledTools().filter((t) => t.kind !== 'annotation' || this.canAnnotate()),
   );
+  /** Toolbar groups, each with a caption: how to look at the image, mark areas, measure. */
+  protected readonly toolGroups = computed(() => {
+    const shown = this.tools().filter((t) => t.button !== false);
+    return [
+      { label: 'View', tools: shown.filter((t) => t.kind === 'navigation') },
+      { label: 'Mark area', tools: shown.filter((t) => t.kind === 'annotation') },
+      { label: 'Measure', tools: shown.filter((t) => t.kind === 'measurement') },
+    ].filter((g) => g.tools.length);
+  });
   protected readonly activeTool = signal(DEFAULT_PRIMARY_TOOL);
   protected readonly inverted = signal(false);
   protected readonly status = signal<'loading' | 'ready' | 'error'>('loading');

@@ -196,6 +196,10 @@ export class CaseDetailComponent implements HasUnsavedChanges {
   private readonly listing: ListingContext =
     ((history.state ?? {}) as { listing?: ListingContext }).listing ?? {};
 
+  /** The list's filters at the time of the click (tab, sort, search, page, size); "Back" restores them. */
+  protected readonly listQuery: Record<string, string> =
+    ((history.state ?? {}) as { listQuery?: Record<string, string> }).listQuery ?? {};
+
   constructor() {
     queueMicrotask(() => this.load());
   }

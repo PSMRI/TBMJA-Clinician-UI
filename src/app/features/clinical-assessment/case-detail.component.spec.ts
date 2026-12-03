@@ -170,6 +170,37 @@ describe('CaseDetailComponent - visit dropdown', () => {
     expect((cmp().visitOptions() as unknown[]).length).toBe(2);
   });
 
+  it('"Back" returns to the list with the filters it was opened with', async () => {
+    history.replaceState(
+      {
+        listQuery: {
+          tab: 'pending',
+          type: 're-review',
+          sort: 'name',
+          page: '2',
+          size: '5',
+          q: 'ram',
+        },
+      },
+      '',
+    );
+    try {
+      await open(openCase());
+      const href = el().querySelector('a')!.getAttribute('href')!;
+      const params = new URLSearchParams(href.split('?')[1]);
+      expect(Object.fromEntries(params)).toEqual({
+        tab: 'pending',
+        type: 're-review',
+        sort: 'name',
+        page: '2',
+        size: '5',
+        q: 'ram',
+      });
+    } finally {
+      history.replaceState({}, '');
+    }
+  });
+
   it('the Clinical Assessment section no longer has its own visit dropdown', async () => {
     await open(openCase());
     const section = el().querySelector('#assessment')!;

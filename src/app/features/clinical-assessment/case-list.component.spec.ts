@@ -1,3 +1,5 @@
+import { CaseCardComponent } from './case-card.component';
+import { By } from '@angular/platform-browser';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { Observable, of, throwError } from 'rxjs';
@@ -127,6 +129,46 @@ describe('CaseListComponent (server-driven)', () => {
     expect(requests.at(-1)).toEqual(
       jasmine.objectContaining({ tab: 'COMPLETED', type: null, sort: 'DATE_LISTED_NEWEST' }),
     );
+  });
+
+  it('page size: 5 / 10 / 20 in a dropdown, sent as `size`, pages follow the size', () => {
+    const { fixture, requests, el, text } = setup(page);
+    expect(el.querySelector('z-select[aria-labelledby="page-size-label"]')).toBeTruthy();
+    fixture.componentRef.setInput('size', '5');
+    fixture.detectChanges();
+    expect(requests.at(-1)).toEqual(jasmine.objectContaining({ size: 5, page: 0 }));
+    expect(text()).toContain('Page 1 of 12'); // 57 / 5
+    fixture.componentRef.setInput('size', '10');
+    fixture.componentRef.setInput('page', '2');
+    fixture.detectChanges();
+    expect(requests.at(-1)).toEqual(jasmine.objectContaining({ size: 10, page: 1 }));
+    expect(text()).toContain('Showing 11–12 of 57');
+  });
+
+  it("hands the current filters to every card, for the detail page's Back link", () => {
+    const { fixture } = setup(page);
+    fixture.componentRef.setInput('tab', 'pending');
+    fixture.componentRef.setInput('sort', 'name');
+    fixture.componentRef.setInput('page', '2');
+    fixture.componentRef.setInput('size', '10');
+    fixture.componentRef.setInput('q', 'ram');
+    fixture.detectChanges();
+    const card = fixture.debugElement.query(By.directive(CaseCardComponent))
+      .componentInstance as CaseCardComponent;
+    expect(card.listQuery()).toEqual({
+      tab: 'pending',
+      sort: 'name',
+      page: '2',
+      size: '10',
+      q: 'ram',
+    });
+  });
+
+  it('an unsupported size in the URL falls back to 20', () => {
+    const { fixture, requests } = setup(page);
+    fixture.componentRef.setInput('size', '1000');
+    fixture.detectChanges();
+    expect(requests.at(-1)).toEqual(jasmine.objectContaining({ size: 20 }));
   });
 
   it('sends the page (0-based), sort and search from the URL', () => {

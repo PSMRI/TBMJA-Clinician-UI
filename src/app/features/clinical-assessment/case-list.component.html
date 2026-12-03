@@ -135,6 +135,7 @@
         <app-case-card
           [item]="c"
           [basePath]="def().path"
+          [listQuery]="listQuery()"
           [marking]="markingId() === c.id"
           (markInReview)="markInReview($event)"
         />
@@ -161,7 +162,18 @@
             <span> · only beneficiaries with a CXR are listed on each page</span>
           }
         </p>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-muted-foreground" id="page-size-label">Rows per page</span>
+          <z-select
+            class="w-20"
+            aria-labelledby="page-size-label"
+            [zValue]="'' + pageSize()"
+            (zSelectionChange)="setPageSize($any($event))"
+          >
+            @for (n of pageSizes; track n) {
+              <z-select-item [zValue]="'' + n">{{ n }}</z-select-item>
+            }
+          </z-select>
           <button
             type="button"
             z-button

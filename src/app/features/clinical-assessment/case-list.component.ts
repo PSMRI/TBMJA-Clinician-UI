@@ -30,7 +30,9 @@ import { SECTIONS, Section, sectionOf } from './sections';
 type Tab = 'pending' | 'completed';
 type Sort = 'oldest' | 'newest' | 'name';
 
-export const PAGE_SIZE = 20;
+/** Rows per page the user can pick; the first page load uses {@link DEFAULT_PAGE_SIZE}. */
+export const PAGE_SIZES = [5, 10, 20] as const;
+export const DEFAULT_PAGE_SIZE = 20;
 const SORT_TO_API: Record<Sort, ApiCaseSort> = {
   oldest: 'DATE_LISTED_OLDEST',
   newest: 'DATE_LISTED_NEWEST',
@@ -75,6 +77,7 @@ export class CaseListComponent {
   readonly type = input<string | undefined>(undefined);
   readonly sort = input<string | undefined>(undefined);
   readonly page = input<string | undefined>(undefined);
+  readonly size = input<string | undefined>(undefined);
   readonly q = input<string | undefined>(undefined);
 
   protected readonly activeTab = computed<Tab>(() =>
@@ -90,6 +93,24 @@ export class CaseListComponent {
   });
   /** 1-based, as shown to the user. */
   protected readonly activePage = computed(() => Math.max(1, Math.floor(Number(this.page())) || 1));
+  /** Rows per page (query param `size`); anything but 5 / 10 / 20 falls back to the default. */
+  protected readonly pageSize = computed(() => {
+    const n = Number(this.size());
+    return (PAGE_SIZES as readonly number[]).includes(n) ? n : DEFAULT_PAGE_SIZE;
+  });
+  protected readonly pageSizes = PAGE_SIZES;
+  /** The list's current URL filters, handed to the detail page so "Back" returns to this exact view. */
+  protected readonly listQuery = computed(() => {
+    const all = {
+      tab: this.tab(),
+      type: this.type(),
+      sort: this.sort(),
+      page: this.page(),
+      size: this.size(),
+      q: this.q(),
+    };
+    return Object.fromEntries(Object.entries(all).filter(([, v]) => !!v)) as Record<string, string>;
+  });
   protected readonly search = computed(() => (this.q() ?? '').trim().slice(0, 100));
 
   protected readonly data = signal<CaseListPage | null>(null);
@@ -113,16 +134,18 @@ export class CaseListComponent {
     aiInvalidCxr: this.def().aiInvalidCxr,
     search: this.search() || null,
     page: this.activePage() - 1,
-    size: PAGE_SIZE,
+    size: this.pageSize(),
   }));
 
   protected readonly items = computed(() => (this.data()?.cases ?? []).map(toCardItem));
   protected readonly total = computed(() => this.data()?.total ?? 0);
-  protected readonly totalPages = computed(() => Math.max(1, Math.ceil(this.total() / PAGE_SIZE)));
+  protected readonly totalPages = computed(() =>
+    Math.max(1, Math.ceil(this.total() / this.pageSize())),
+  );
   protected readonly range = computed(() => {
     const total = this.total();
     if (!total) return null;
-    const from = (this.activePage() - 1) * PAGE_SIZE + 1;
+    const from = (this.activePage() - 1) * this.pageSize() + 1;
     const onPage = this.data()?.cases.length ?? 0;
     return { from, to: Math.min(total, from + Math.max(onPage, 1) - 1), total };
   });
@@ -205,6 +228,7 @@ export class CaseListComponent {
     type?: PendingType | null;
     sort?: Sort | null;
     page?: number | null;
+    size?: number | null;
     q?: string | null;
   }): void {
     this.router.navigate([], { queryParams: params, queryParamsHandling: 'merge' });
@@ -217,6 +241,13 @@ export class CaseListComponent {
 
   protected setSub(type: PendingType): void {
     this.go({ type, page: null });
+  }
+
+  /** Page-size dropdown: back to the first page, as the old page numbers no longer line up. */
+  protected setPageSize(value: string): void {
+    const size = Number(value);
+    if (!(PAGE_SIZES as readonly number[]).includes(size) || size === this.pageSize()) return;
+    this.go({ size: size === DEFAULT_PAGE_SIZE ? null : size, page: null });
   }
 
   protected setSort(sort: Sort): void {

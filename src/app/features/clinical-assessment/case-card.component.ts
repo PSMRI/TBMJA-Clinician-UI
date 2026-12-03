@@ -27,7 +27,7 @@ interface Chip {
     <article class="rounded-lg border bg-card shadow-sm transition-shadow hover:shadow-md">
       <a
         [routerLink]="[basePath(), item().id]"
-        [state]="{ listing: listing() }"
+        [state]="{ listing: listing(), listQuery: listQuery() }"
         class="block rounded-lg p-4 focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
       >
         <div class="flex flex-wrap items-start justify-between gap-2">
@@ -142,6 +142,8 @@ export class CaseCardComponent {
   readonly basePath = input('/clinical-assessment');
   /** True while the "Mark in review" call for this card is in flight. */
   readonly marking = input(false);
+  /** The list's tab / sort / search / page / size, so the detail page's Back link can restore them. */
+  readonly listQuery = input<Record<string, string>>({});
   /** The doctor asked to mark this beneficiary as in review (emits the case id). */
   readonly markInReview = output<string>();
 

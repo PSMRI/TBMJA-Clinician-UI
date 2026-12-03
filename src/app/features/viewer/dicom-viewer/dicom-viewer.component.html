@@ -4,32 +4,36 @@
   [class.rounded-none]="fullscreen()"
 >
   <div
-    class="flex flex-wrap items-center gap-1 border-b border-white/10 bg-neutral-900 p-2"
+    class="flex flex-wrap items-end gap-1 border-b border-white/10 bg-neutral-900 p-2"
     role="toolbar"
     aria-label="Image tools"
   >
     @for (g of toolGroups(); track g.label) {
-      <div class="flex items-center gap-1" role="group" [attr.aria-label]="g.label">
-        <span class="px-1 text-[11px] uppercase tracking-wide text-neutral-400">{{ g.label }}</span>
-        @for (t of g.tools; track t.id) {
-          <button
-            type="button"
-            class="rounded px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-40"
-            [class]="
-              activeTool() === t.id
-                ? 'bg-primary text-primary-foreground'
-                : 'text-neutral-200 hover:bg-white/10'
-            "
-            [attr.aria-pressed]="activeTool() === t.id"
-            [title]="t.hint"
-            [disabled]="status() !== 'ready'"
-            (click)="select(t.id)"
-          >
-            {{ t.label }}
-          </button>
-        }
+      <div class="flex flex-col gap-0.5" role="group" [attr.aria-label]="g.label">
+        <span class="px-1 text-[10px] leading-none uppercase tracking-wide text-neutral-400">{{
+          g.label
+        }}</span>
+        <div class="flex items-center gap-1">
+          @for (t of g.tools; track t.id) {
+            <button
+              type="button"
+              class="rounded px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-40"
+              [class]="
+                activeTool() === t.id
+                  ? 'bg-primary text-primary-foreground'
+                  : 'text-neutral-200 hover:bg-white/10'
+              "
+              [attr.aria-pressed]="activeTool() === t.id"
+              [title]="t.hint"
+              [disabled]="status() !== 'ready'"
+              (click)="select(t.id)"
+            >
+              {{ t.label }}
+            </button>
+          }
+        </div>
       </div>
-      <span class="mx-1 h-6 w-px bg-white/20" aria-hidden="true"></span>
+      <span class="mx-1 w-px self-stretch bg-white/20" aria-hidden="true"></span>
     }
     <button
       type="button"

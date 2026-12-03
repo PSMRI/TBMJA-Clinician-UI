@@ -11,6 +11,7 @@ import {
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';
 import {
+  ApiDeviceOrder,
   ApiDocumentLink,
   Case,
   DocumentAnnotations,
@@ -22,6 +23,9 @@ import { documentFormat } from './document-format';
 import { DicomViewerComponent } from '../viewer/dicom-viewer/dicom-viewer.component';
 import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
 import { ZardSelectImports } from 'Common-UI/v2/ui/select';
+
+/** A device order as the dropdown and the details use it. */
+type OrderRow = ApiDeviceOrder & { label: string; option: string; xrayState: string | undefined };
 
 const orderedLabel = (iso: string): string => {
   const d = new Date(iso);
@@ -46,17 +50,19 @@ const orderedLabel = (iso: string): string => {
     <div class="grid gap-6">
       @if (orders().length) {
         <div>
-          <p class="mt-2 text-xs text-muted-foreground">Results</p>
-          <z-select
-            class="mt-1 w-full sm:w-96"
-            aria-label="Investigation order"
-            [zValue]="'' + (order()?.orderID ?? '')"
-            (zSelectionChange)="pickedOrder.set(+$any($event))"
-          >
-            @for (o of orders(); track o.orderID) {
-              <z-select-item [zValue]="'' + o.orderID">{{ o.option }}</z-select-item>
-            }
-          </z-select>
+          @if (orders().length > 1) {
+            <p class="mt-2 text-xs text-muted-foreground">Results</p>
+            <z-select
+              class="mt-1 w-full sm:w-96"
+              aria-label="Investigation order"
+              [zValue]="'' + (order()?.orderID ?? '')"
+              (zSelectionChange)="pickedOrder.set(+$any($event))"
+            >
+              @for (o of orders(); track o.orderID) {
+                <z-select-item [zValue]="'' + o.orderID">{{ o.option }}</z-select-item>
+              }
+            </z-select>
+          }
 
           @if (order(); as o) {
             <dl class="mt-3 grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
@@ -209,7 +215,7 @@ export class DiagnosticsComponent {
   readonly canAnnotate = input(false);
   readonly author = input('');
   /** The marks per document (by documentID) as the page holds them: saved ones plus unsaved edits. */
-  readonly annotations = input<Record<number, ImageAnnotation[]>>({});
+  readonly annotations = input<Partial<Record<number, ImageAnnotation[]>>>({});
   /** Changes when the page discards unsaved marks, so the viewers redraw from `annotations`. */
   readonly resetKey = input(0);
   /** The marks of one document changed (drawn, commented, removed). Not saved yet: the page does that. */
@@ -217,7 +223,7 @@ export class DiagnosticsComponent {
   protected readonly d = computed(() => this.c().diagnostics);
 
   /** The device orders for the dropdown, newest first by `orderedOn` (the first one is the default). */
-  protected readonly orders = computed(() =>
+  protected readonly orders = computed<OrderRow[]>(() =>
     [...(this.c().deviceOrders ?? [])]
       .sort((a, b) => (b.orderedOn ?? '').localeCompare(a.orderedOn ?? ''))
       .map((o) => {
@@ -234,7 +240,7 @@ export class DiagnosticsComponent {
   );
   protected readonly pickedOrder = signal<number | null>(null);
   /** The clicked order; the first one until a tag is clicked (or when the picked one is gone). */
-  protected readonly order = computed(() => {
+  protected readonly order = computed<OrderRow | null>(() => {
     const all = this.orders();
     return all.find((o) => o.orderID === this.pickedOrder()) ?? all[0] ?? null;
   });

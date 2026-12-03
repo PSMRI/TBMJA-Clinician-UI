@@ -3,6 +3,7 @@ import {
   AssessmentResult,
   describeResult,
   interpretationText,
+  latestXrayExternalOrderId,
   isCompleted,
   outcomeFromApi,
   toAssessmentBody as buildBody,
@@ -189,5 +190,29 @@ describe('result helpers', () => {
   it('maps the backend outcome enum back to the form value', () => {
     expect(outcomeFromApi('SUGGESTIVE_OF_TB')).toBe('abnormal-tb');
     expect(outcomeFromApi(undefined)).toBeNull();
+  });
+});
+
+describe('latestXrayExternalOrderId', () => {
+  const o = (orderType: string, externalOrderID: string | null, orderedOn: string) => ({
+    orderType,
+    externalOrderID,
+    orderedOn,
+  });
+
+  it('takes the latest X-ray order that has an external id', () => {
+    expect(
+      latestXrayExternalOrderId([
+        o('XRAY_CHEST', 'OLD', '2026-11-01T10:00:00'),
+        o('XRAY_CHEST', 'NEW', '2026-12-01T18:37:19'),
+        o('MTB', 'MTB-1', '2026-12-02T10:00:00'),
+        o('XRAY_CHEST', null, '2026-12-03T10:00:00'),
+      ]),
+    ).toBe('NEW');
+  });
+
+  it('is undefined when there is none', () => {
+    expect(latestXrayExternalOrderId([])).toBeUndefined();
+    expect(latestXrayExternalOrderId(undefined)).toBeUndefined();
   });
 });

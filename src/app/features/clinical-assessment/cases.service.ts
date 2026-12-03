@@ -153,11 +153,15 @@ export class CasesService {
     payload: AssessmentPayload,
     visitCode: number,
     marks: ImageMarks[] = [],
+    xrayExternalOrderID?: string,
   ): Observable<AssessmentResult> {
     return this.http
       .post<ApiResponse<Omit<AssessmentResult, 'message'>>>(
         `${this.assessmentUrl(caseID)}/submit`,
-        toAssessmentBody(payload, visitCode, marks),
+        {
+          ...toAssessmentBody(payload, visitCode, marks),
+          ...(xrayExternalOrderID ? { xrayExternalOrderID } : {}),
+        },
       )
       .pipe(map((res) => ({ ...unwrap(res), message: res.message ?? 'Assessment submitted' })));
   }

@@ -29,7 +29,7 @@ import { ConfirmationService } from '../../core/services/confirmation.service';
 import { MaskNamePipe, MaskPhonePipe, maskName } from '../../shared/pipes/mask.pipes';
 import { CollapsibleSectionComponent } from '../../shared/components/collapsible-section.component';
 import { AssessmentFormComponent } from './assessment-form.component';
-import { describeResult, isCompleted } from './assessment-api.mapper';
+import { describeResult, isCompleted, latestXrayExternalOrderId } from './assessment-api.mapper';
 import { DraftStatus } from './draft-status';
 import { annotationsFingerprint } from './document-format';
 import { ListingContext } from './beneficiary-detail.mapper';
@@ -389,21 +389,29 @@ export class CaseDetailComponent implements HasUnsavedChanges {
         this.saving.set(true);
         // Submit stores everything: the assessment and the marks that changed (in the same body).
         const sent = this.marksToSend();
-        this.service.submitAssessment(c.id, payload, visitCode, sent).subscribe({
-          next: (res) => {
-            this.markStored(sent);
-            this.saving.set(false);
-            this.submittedOk = true;
-            this.form()?.markSaved(); // so the unsaved-changes guard doesn't fire on the redirect below
-            toast.success(describeResult(res));
-            this.router.navigate([this.def().path], {
-              queryParams: isCompleted(res)
-                ? { tab: 'completed' }
-                : { tab: 'pending', type: 're-review' },
-            });
-          },
-          error: () => this.saving.set(false), // the error popup already explains why
-        });
+        this.service
+          .submitAssessment(
+            c.id,
+            payload,
+            visitCode,
+            sent,
+            latestXrayExternalOrderId(c.deviceOrders),
+          )
+          .subscribe({
+            next: (res) => {
+              this.markStored(sent);
+              this.saving.set(false);
+              this.submittedOk = true;
+              this.form()?.markSaved(); // so the unsaved-changes guard doesn't fire on the redirect below
+              toast.success(describeResult(res));
+              this.router.navigate([this.def().path], {
+                queryParams: isCompleted(res)
+                  ? { tab: 'completed' }
+                  : { tab: 'pending', type: 're-review' },
+              });
+            },
+            error: () => this.saving.set(false), // the error popup already explains why
+          });
       });
   }
 }

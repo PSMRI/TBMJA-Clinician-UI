@@ -1,5 +1,6 @@
 import {
   Advice,
+  ApiDeviceOrder,
   ApiAssessmentDraft,
   ImageAnnotation,
   AssessmentPayload,
@@ -47,11 +48,25 @@ export interface AssessmentBody {
   advice?: string[];
   otherInvestigationDetails?: string;
   remarks?: string;
+  /** Submit only: external id of the latest X-ray device order. */
+  xrayExternalOrderID?: string;
   /**
    * The marks of every image the doctor changed, each replacing that image's stored marks (an image
    * with every mark removed is sent with an empty list). Absent when no marks changed.
    */
   cxrAnnotations?: CxrAnnotationRequest[];
+}
+
+/** `externalOrderID` of the latest X-ray device order (by `orderedOn`) that has one. */
+export function latestXrayExternalOrderId(
+  orders: Pick<ApiDeviceOrder, 'orderType' | 'externalOrderID' | 'orderedOn'>[] | null | undefined,
+): string | undefined {
+  return (
+    [...(orders ?? [])]
+      .filter((o) => o.orderType?.toUpperCase().startsWith('XRAY') && !!o.externalOrderID)
+      .sort((a, b) => (b.orderedOn ?? '').localeCompare(a.orderedOn ?? ''))[0]?.externalOrderID ??
+    undefined
+  );
 }
 
 /** Chips and free text become the API's single interpretation string. */

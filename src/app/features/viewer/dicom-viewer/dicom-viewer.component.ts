@@ -91,7 +91,7 @@ export class DicomViewerComponent {
     const shown = this.tools().filter((t) => t.button !== false);
     return [
       { label: 'View', tools: shown.filter((t) => t.kind === 'navigation') },
-      { label: 'Mark area', tools: shown.filter((t) => t.kind === 'annotation') },
+      { label: 'Annotations', tools: shown.filter((t) => t.kind === 'annotation') },
       { label: 'Measure', tools: shown.filter((t) => t.kind === 'measurement') },
     ].filter((g) => g.tools.length);
   });
@@ -242,13 +242,11 @@ export class DicomViewerComponent {
   private onShapeEvent(e: ViewerAnnotationEvent): void {
     this.refreshShapes();
     if (e.type === 'completed') {
+      this.discardUncommented(e.uid);
       if (!this.order().includes(e.uid)) this.order.update((o) => [...o, e.uid]);
       this.syncAreaSize();
       this.panelOpen.set(true);
       this.popover.set({ uid: e.uid, mode: 'new', text: '' });
-      // Back to a neutral tool so the next click doesn't start another mark.
-      this.activeTool.set(DEFAULT_PRIMARY_TOOL);
-      this.handle?.setPrimaryTool(DEFAULT_PRIMARY_TOOL);
     } else if (e.type === 'removed') {
       this.order.update((o) => o.filter((u) => u !== e.uid));
       this.meta.update(({ [e.uid]: _gone, ...rest }) => rest);
@@ -324,7 +322,16 @@ export class DicomViewerComponent {
     this.closePopover();
   }
 
+  /** A mark is only kept with a comment: drop any drawn mark that never got one. */
+  private discardUncommented(except?: string): void {
+    const meta = this.meta();
+    for (const uid of this.order()) {
+      if (uid !== except && !meta[uid]) this.handle?.removeShape(uid);
+    }
+  }
+
   protected closePopover(): void {
+    this.discardUncommented();
     this.popover.set(null);
     this.handle?.selectShape(null);
   }

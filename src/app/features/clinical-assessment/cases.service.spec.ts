@@ -422,6 +422,13 @@ describe('CasesService.counts', () => {
       });
     });
 
+    it('submitAssessment adds xrayExternalOrderID only when given (submit only, never the draft)', () => {
+      service.submitAssessment('54', form, 9050471001, [], 'SEED-35130-XRAY-C').subscribe();
+      expect(http.expectOne(submitUrl).request.body.xrayExternalOrderID).toBe('SEED-35130-XRAY-C');
+      service.saveDraft('54', form, 9050471001).subscribe();
+      expect(http.expectOne(draftUrl).request.body.xrayExternalOrderID).toBeUndefined();
+    });
+
     it('submitAssessment sends only remarks when the CXR quality is not adequate', () => {
       service
         .submitAssessment(

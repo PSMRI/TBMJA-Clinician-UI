@@ -108,6 +108,12 @@ describe('DiagnosticsComponent - orders and documents', () => {
     expect(el.textContent).toContain('Results');
   });
 
+  it('shows no dropdown when there is only one order', () => {
+    const { el } = setup([order(1, 'XRAY_CHEST')]);
+    expect(el.querySelector('z-select[aria-label="Investigation order"]')).toBeNull();
+    expect(el.querySelector('dl dd')?.textContent?.trim()).toBe('Chest X-ray');
+  });
+
   it('shows the first result of the order: its summary and X-ray state', () => {
     const { el } = setup([order(1, 'XRAY_CHEST')]);
     expect(el.textContent).toContain('Suspected TB');

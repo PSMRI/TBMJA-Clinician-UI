@@ -3,6 +3,11 @@
   "version": "0.0.0",
   "scripts": {
     "ng": "ng",
+    "ensure-env": "node scripts/ensure-environment.mjs",
+    "prestart": "npm run ensure-env",
+    "prebuild": "npm run ensure-env",
+    "prewatch": "npm run ensure-env",
+    "pretest": "npm run ensure-env",
     "start": "ng serve",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",

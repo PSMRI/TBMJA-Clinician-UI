@@ -73,6 +73,8 @@ npm run lint
 npm run build      # production
 ```
 
+**Environments:** `src/environments/environment.ts` is git-ignored (a local scratch copy, as in MMU-UI and ADMIN-UI); `npm start/build/test` create it from `environment.development.ts` when missing (`scripts/ensure-environment.mjs`), so a fresh clone works. Angular swaps it for a tracked file per configuration: `environment.development.ts` (serve/watch), `environment.prod.ts` (production build), `environment.test.ts` (unit tests). Edit those, not `environment.ts`. If you call `ng` directly on a fresh clone, run `npm run ensure-env` first.
+
 **Signing in:** with a real AMRIT user. There is no mock backend and no demo account: every call goes to the APIs configured in `src/environments/` (see *Authentication* and the API sections above).
 
 ## What's in it (aligned to the TBMJA PRD - Clinical Specialist)

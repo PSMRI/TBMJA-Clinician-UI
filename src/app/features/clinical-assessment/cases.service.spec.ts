@@ -104,7 +104,7 @@ describe('CasesService.counts', () => {
       profile: {
         benRegID: 1,
         beneficiaryID: 2,
-        fullName: 'AYUSH WIFE YADAV',
+        fullName: 'ASHA TEST PATIENT',
         otherPhones: [],
         gender: 'FEMALE',
         age: 28,

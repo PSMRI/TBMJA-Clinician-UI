@@ -8,9 +8,11 @@ import {
   viewChild,
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideEye, lucideEyeOff, lucideLock, lucideUser } from '@ng-icons/lucide';
+import { apiErrorMessage, apiErrorTitle } from '../../core/error/api-error';
 import { AuthService } from '../../core/services/auth.service';
 import { ConfirmationService } from '../../core/services/confirmation.service';
 import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
@@ -78,10 +80,7 @@ export class LoginComponent {
           this.confirmation.alert(out.message, 'error', 'Sign in failed');
         }
       },
-      error: () => {
-        // 5xx / network errors were already toasted by the error interceptor.
-        this.submitting.set(false);
-      },
+      error: (err: unknown) => this.transportFailure(err),
     });
   }
 
@@ -100,7 +99,20 @@ export class LoginComponent {
           );
         }
       },
-      error: () => this.submitting.set(false),
+      error: (err: unknown) => this.transportFailure(err),
     });
+  }
+
+  /**
+   * Network errors and HTTP 4xx/5xx (e.g. 503). The error interceptor skips the login endpoints
+   * (their envelope errors are shown by this component), so the transport failures are reported here.
+   */
+  private transportFailure(err: unknown): void {
+    this.submitting.set(false);
+    if (err instanceof HttpErrorResponse) {
+      this.confirmation.alert(apiErrorMessage(err), 'error', apiErrorTitle(err));
+    } else {
+      this.confirmation.alert('Something went wrong. Please try again.', 'error', 'Sign in failed');
+    }
   }
 }

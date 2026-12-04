@@ -1,6 +1,6 @@
 import { Pipe, PipeTransform } from '@angular/core';
 
-/** "SUNITA GUNN" -> "S***** G****": each word keeps its first letter. */
+/** "ASHA TEST" -> "A*** T***": each word keeps its first letter. */
 export function maskName(name: string | null | undefined): string {
   return (name ?? '')
     .split(/(\s+)/)

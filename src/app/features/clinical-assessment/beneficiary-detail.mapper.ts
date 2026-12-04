@@ -124,15 +124,32 @@ function buildDiagnostics(d: ApiBeneficiaryDetail): Diagnostics {
   const suspected = byDateDesc(d.tbSuspected, (t) => t.visitDate)[0];
 
   // ---- CXR ----
-  const xrayFromDevice = d.deviceOrders
-    .flatMap((o) => o.results)
-    .map((r) => r.xrayState)
-    .find((x) => !!x && x !== 'PENDING' && x !== 'NOT_DONE');
-  const cxrResult =
-    humanize(test?.chestXrayResult) ??
-    humanize(xrayFromDevice) ??
-    humanize(suspected?.chestXrayResult) ??
-    (test?.xrayState && test.xrayState !== 'NOT_DONE' ? humanize(test.xrayState) : undefined);
+  const xrayFromDevice = byDateDesc(
+    d.deviceOrders.flatMap((o) =>
+      o.results.filter(
+        (r) => !!r.xrayState && r.xrayState !== 'PENDING' && r.xrayState !== 'NOT_DONE',
+      ),
+    ),
+    (r) => r.receivedOn,
+  )[0];
+  // The result and its date always come from the same source; the app visit date is kept when the app result wins.
+  const cxrPicked: { result?: string; date?: string } =
+    (humanize(test?.chestXrayResult) && {
+      result: humanize(test?.chestXrayResult),
+      date: test?.visitDate,
+    }) ||
+    (humanize(xrayFromDevice?.xrayState) && {
+      result: humanize(xrayFromDevice?.xrayState),
+      date: xrayFromDevice?.receivedOn ?? undefined,
+    }) ||
+    (humanize(suspected?.chestXrayResult) && {
+      result: humanize(suspected?.chestXrayResult),
+      date: suspected?.visitDate,
+    }) ||
+    (test?.xrayState && test.xrayState !== 'NOT_DONE'
+      ? { result: humanize(test.xrayState), date: test.visitDate }
+      : {});
+  const cxrResult = cxrPicked.result;
   const cxrNotConducted =
     test?.chestXrayConducted === false || (!cxrResult && test?.referredForChestXray === false)
       ? joinReasons(
@@ -144,7 +161,9 @@ function buildDiagnostics(d: ApiBeneficiaryDetail): Diagnostics {
   // ---- NAAT: a completed device result beats the (possibly stale) app record ----
   const deviceNaat = byDateDesc(
     d.deviceOrders.flatMap((o) =>
-      o.results.filter((r) => r.naatState && r.naatState !== 'PENDING'),
+      o.results.filter(
+        (r) => r.naatState && r.naatState !== 'PENDING' && r.naatState !== 'NOT_DONE',
+      ),
     ),
     (r) => r.receivedOn,
   )[0];
@@ -156,7 +175,7 @@ function buildDiagnostics(d: ApiBeneficiaryDetail): Diagnostics {
   return {
     cxr: {
       result: cxrResult,
-      date: test?.visitDate,
+      date: cxrPicked.date,
       notConductedReason: cxrNotConducted,
     },
     naat: {
@@ -337,6 +356,9 @@ const naatStatusOf = (r: string | undefined): NaatStatus =>
       ? 'negative'
       : 'not-done';
 
+/** When an assessment was last saved: one fallback chain for the draft pick and the version list. */
+const savedAt = (a: ApiAssessmentDraft) => a.lastSavedAt ?? a.submittedAt ?? a.assessmentDate;
+
 /**
  * The assessments API returns `data` as a flat list (a draft has `draft: true`, a submitted visit
  * `draft: false` + `visitNo`); an object form `{draft, assessments}` is tolerated too.
@@ -352,7 +374,7 @@ export function splitAssessments(saved: ApiAssessmentsResponse | ApiAssessmentDr
   const byVisit = (a: ApiAssessmentDraft, b: ApiAssessmentDraft) =>
     (a.visitNo ?? 0) - (b.visitNo ?? 0) || a.assessmentID - b.assessmentID;
   const bySaved = (a: ApiAssessmentDraft, b: ApiAssessmentDraft) =>
-    (a.lastSavedAt ?? '').localeCompare(b.lastSavedAt ?? '') || a.assessmentID - b.assessmentID;
+    savedAt(a).localeCompare(savedAt(b)) || a.assessmentID - b.assessmentID;
   return {
     drafts: list.filter((a) => a.draft).sort(bySaved),
     submitted: list.filter((a) => !a.draft).sort(byVisit),
@@ -451,7 +473,6 @@ export function toCase(
   const latestDraft = drafts[drafts.length - 1];
   const draft = latestDraft ? assessmentToPayload(latestDraft) : undefined;
   // Every saved assessment, newest first by the API's own `lastSavedAt` (ties by id).
-  const savedAt = (a: ApiAssessmentDraft) => a.lastSavedAt ?? a.submittedAt ?? a.assessmentDate;
   const versions = [...drafts, ...submitted]
     .sort((a, b) => savedAt(b).localeCompare(savedAt(a)) || b.assessmentID - a.assessmentID)
     .map((a) => ({

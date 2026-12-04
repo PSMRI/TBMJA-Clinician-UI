@@ -1,7 +1,7 @@
 import { ApiCase } from '../../core/models/case.model';
 import { reasonLabel, toCardItem } from './case-api.mapper';
 
-// First two entries of the real clinicalAssessment/list response, trimmed.
+// Synthetic clinicalAssessment/list entry: real shape, made-up values.
 const real: ApiCase = {
   caseID: 1,
   status: 'PENDING_INITIAL',
@@ -14,15 +14,15 @@ const real: ApiCase = {
   inReview: { inReview: false, byDoctor: null, mine: false, lockedUntil: null },
   beneficiary: {
     benRegID: 35130,
-    beneficiaryID: 827963652052,
+    beneficiaryID: 100000000002,
     nikshayID: null,
-    fullName: 'SUNITA GUNN',
+    fullName: 'TEST PATIENT TWO',
     age: null,
     gender: 'FEMALE',
     relativeName: null,
     relation: null,
-    phone: '8707070070',
-    village: 'Adarsha Gaon',
+    phone: '9000000002',
+    village: 'Test Village',
     areaType: null,
   },
   indicators: { symptoms: 'SYMPTOMATIC', xray: 'ABNORMAL', naat: 'NEGATIVE' },
@@ -32,8 +32,8 @@ describe('toCardItem', () => {
   it('maps the real API shape to the card', () => {
     const c = toCardItem(real);
     expect(c.id).toBe('1');
-    expect(c.name).toBe('SUNITA GUNN');
-    expect(c.amritId).toBe('827963652052');
+    expect(c.name).toBe('TEST PATIENT TWO');
+    expect(c.amritId).toBe('100000000002');
     expect(c.gender).toBe('Female');
     expect(c.age).toBeNull();
     expect(c.camp).toBe('Stop TB Camp 409');

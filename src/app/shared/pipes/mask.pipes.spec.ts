@@ -2,7 +2,7 @@ import { maskName, maskPhone } from './mask.pipes';
 
 describe('maskName', () => {
   it('keeps the first letter of every word', () => {
-    expect(maskName('SUNITA GUNN')).toBe('S***** G***');
+    expect(maskName('ASHA TEST')).toBe('A*** T***');
     expect(maskName('Ram  Narayan Singh')).toBe('R**  N****** S****');
   });
 

@@ -8,42 +8,42 @@ import {
 } from './beneficiary-detail.mapper';
 
 const address = {
-  addressLine1: 'Che.B. Nawagaon',
+  addressLine1: 'Test Village',
   addressLine2: null,
   addressLine3: null,
-  village: 'Che.B. Nawagaon',
-  subDistrict: 'Balod',
-  district: 'Balod',
-  state: 'Chattisgarh',
-  pinCode: '979797',
+  village: 'Test Village',
+  subDistrict: 'Test District',
+  district: 'Test District',
+  state: 'Test State',
+  pinCode: '000000',
 };
 
-/** The real GET clinicalAssessment/case/54/beneficiary response (data), trimmed of nulls-only noise. */
+/** The synthetic GET clinicalAssessment/case/54/beneficiary response (data): real shape, made-up values. */
 const REAL: ApiBeneficiaryDetail = {
   caseID: 54,
   profile: {
-    benRegID: 9065047,
-    beneficiaryID: 794219728228,
+    benRegID: 1000001,
+    beneficiaryID: 100000000001,
     nikshayID: null,
     title: null,
-    firstName: 'AYUSH WIFE',
+    firstName: 'ASHA TEST',
     middleName: null,
-    lastName: 'YADAV',
-    fullName: 'AYUSH WIFE YADAV',
+    lastName: 'PATIENT',
+    fullName: 'ASHA TEST PATIENT',
     gender: 'FEMALE',
-    dateOfBirth: '1998-09-18',
+    dateOfBirth: '1990-01-01',
     age: 28,
     maritalStatus: 'Married',
     fatherName: null,
     motherName: null,
-    spouseName: 'AYUSH YADAV',
+    spouseName: 'RAVI PATIENT',
     headOfFamilyRelation: null,
     education: null,
     occupation: 'Private Employee',
     religion: null,
     community: 'SC',
     residentialArea: null,
-    preferredPhone: '9797994946',
+    preferredPhone: '9000000001',
     otherPhones: [],
     email: null,
     currentAddress: address,
@@ -129,7 +129,7 @@ const REAL: ApiBeneficiaryDetail = {
           documentType: 'MTB_REPORT',
           assetType: 'REPORT',
           contentType: 'application/pdf',
-          fileName: 'truenat-report-794219728228-580601-MTB.pdf',
+          fileName: 'truenat-report-100000000001-580601-MTB.pdf',
           available: false,
         },
       ],
@@ -169,18 +169,18 @@ describe('toCase (real beneficiary response)', () => {
 
   it('maps identity and contact', () => {
     expect(c.id).toBe('54');
-    expect(c.name).toBe('AYUSH WIFE YADAV');
-    expect(c.amritId).toBe('794219728228');
+    expect(c.name).toBe('ASHA TEST PATIENT');
+    expect(c.amritId).toBe('100000000001');
     expect(c.age).toBe(28);
     expect(c.gender).toBe('Female');
-    expect(c.phone).toBe('9797994946');
-    expect(c.village).toBe('Che.B. Nawagaon');
+    expect(c.phone).toBe('9000000001');
+    expect(c.village).toBe('Test Village');
     expect(c.areaType).toBeNull();
   });
 
   it('derives the guardian from the spouse (a wife has a Husband)', () => {
     expect(c.guardianRelation).toBe('Husband');
-    expect(c.guardianName).toBe('AYUSH YADAV');
+    expect(c.guardianName).toBe('RAVI PATIENT');
   });
 
   it('builds the clinical summary from the latest screening', () => {
@@ -201,6 +201,51 @@ describe('toCase (real beneficiary response)', () => {
     expect(c.naatStatus).toBe('negative');
   });
 
+  it('does not let a NOT_DONE device NAAT row override the app result', () => {
+    const order = REAL.deviceOrders[0];
+    const notDone = toCase({
+      ...REAL,
+      deviceOrders: [
+        {
+          ...order,
+          results: [
+            { ...order.results[0], naatState: 'NOT_DONE', receivedOn: '2026-10-01T00:00:00' },
+          ],
+        },
+      ],
+      appTests: [{ ...REAL.appTests[0], naatResult: 'NEGATIVE' }],
+    });
+    expect(notDone.diagnostics.naat.result).toBe('Negative');
+    expect(notDone.diagnostics.naat.date).toBe(REAL.appTests[0].visitDate);
+  });
+
+  it('dates the CXR result with the source that supplied it', () => {
+    const order = REAL.deviceOrders[0];
+    const device = toCase({
+      ...REAL,
+      deviceOrders: [
+        {
+          ...order,
+          results: [
+            {
+              ...order.results[0],
+              xrayState: 'ABNORMAL',
+              naatState: null,
+              receivedOn: '2026-09-19T10:00:00',
+            },
+          ],
+        },
+      ],
+    });
+    expect(device.diagnostics.cxr.result).toBe('Abnormal');
+    expect(device.diagnostics.cxr.date).toBe('2026-09-19T10:00:00');
+    const app = toCase({
+      ...REAL,
+      appTests: [{ ...REAL.appTests[0], chestXrayConducted: true, chestXrayResult: 'NORMAL' }],
+    });
+    expect(app.diagnostics.cxr.date).toBe(REAL.appTests[0].visitDate);
+  });
+
   it('has no CXR result or image, so the CXR is not "available"', () => {
     expect(c.diagnostics.cxr.result).toBeUndefined();
     expect(c.diagnostics.cxr.imageUrl).toBeUndefined();
@@ -209,7 +254,7 @@ describe('toCase (real beneficiary response)', () => {
 
   it('keeps the registration profile for the details section', () => {
     expect(c.profile?.occupation).toBe('Private Employee');
-    expect(c.profile?.dateOfBirth).toBe('1998-09-18');
+    expect(c.profile?.dateOfBirth).toBe('1990-01-01');
   });
 
   it('defaults to pending / initial with no past work when the API carries no status', () => {
@@ -527,6 +572,32 @@ describe('editing rules (draftEditable) and saved assessments', () => {
   it('keeps who holds the lock', () => {
     expect(toCase(REAL, { inReview: other }).lock).toEqual(other);
     expect(toCase(REAL, {}).lock).toBeNull();
+  });
+
+  it('keeps "no CXR" (null) distinct from an image rated inadequate (false)', () => {
+    const noCxr = { ...draft, cxrAvailable: false, cxrQualityAdequate: null };
+    expect(toCase(REAL, {}, [noCxr as never]).draft?.cxrQualityAdequate).toBeNull();
+    const bad = { ...draft, cxrQualityAdequate: false };
+    expect(toCase(REAL, {}, [bad as never]).draft?.cxrQualityAdequate).toBeFalse();
+  });
+
+  it('prefills the same draft the version list shows first, even without lastSavedAt', () => {
+    const older = {
+      ...draft,
+      assessmentID: 20,
+      lastSavedAt: '2026-12-01T09:00:00',
+      clinicalNotes: 'older',
+    };
+    const newer = {
+      ...draft,
+      assessmentID: 21,
+      lastSavedAt: undefined,
+      assessmentDate: '2026-12-02',
+      clinicalNotes: 'newer',
+    };
+    const c = toCase(REAL, {}, [older as never, newer as never]);
+    expect(c.draft?.notes).toBe('newer');
+    expect(c.assessmentVersions[0].id).toBe('21');
   });
 
   it('turns the saved draft into form values (advice flags -> advice list)', () => {

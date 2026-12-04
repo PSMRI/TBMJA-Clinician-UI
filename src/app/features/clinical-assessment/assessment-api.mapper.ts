@@ -171,8 +171,9 @@ export function assessmentToPayload(a: ApiAssessmentDraft): AssessmentPayload {
   if (a.adviceOtherInvestigations) advice.push('other');
   return {
     assessmentDate: a.assessmentDate,
-    // No CXR counts as "quality adequate: No".
-    cxrQualityAdequate: a.cxrAvailable ? a.cxrQualityAdequate : false,
+    // Keep the persisted value: null (no CXR, field omitted on save) stays distinct from an
+    // explicit false (image rated inadequate).
+    cxrQualityAdequate: a.cxrQualityAdequate,
     // The API stores one string; the form's chips cannot be recovered from it, so it is shown as text.
     interpretationOptions: [],
     interpretationText: a.cxrInterpretation ?? '',

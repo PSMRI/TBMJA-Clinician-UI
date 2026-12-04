@@ -4,7 +4,11 @@ import { catchError, map, of, switchMap } from 'rxjs';
 import { AuthService, NOT_AUTHORIZED_MESSAGE } from '../services/auth.service';
 import { ConfirmationService } from '../services/confirmation.service';
 
-/** Verifies the session with the server on every guarded navigation (as MMU-UI's AuthGuard does). */
+/**
+ * Verifies the session with the server on every guarded navigation (as MMU-UI's AuthGuard does).
+ * Register it as `canActivateChild`: a plain `canActivate` on the layout route does not rerun when
+ * only the child changes (e.g. /home to /dashboard).
+ */
 export const authGuard: CanActivateFn = () => {
   const auth = inject(AuthService);
   const router = inject(Router);

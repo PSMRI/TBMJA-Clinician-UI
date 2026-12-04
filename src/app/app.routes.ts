@@ -12,7 +12,7 @@ export const routes: Routes = [
   },
   {
     path: '',
-    canActivate: [authGuard],
+    canActivateChild: [authGuard], // canActivate would not rerun on child-to-child navigation
     loadComponent: () =>
       import('./features/layout/layout.component').then((m) => m.LayoutComponent),
     children: [

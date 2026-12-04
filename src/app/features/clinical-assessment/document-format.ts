@@ -15,19 +15,41 @@ export function documentFormat(
   return null;
 }
 
-const rounded = (shape: Record<string, unknown>): number[] =>
-  (
-    ((shape?.['data'] as { handles?: { points?: number[][] } } | undefined)?.handles?.points ??
-      []) as number[][]
-  )
-    .flat()
-    .map((n) => Math.round(n * 100) / 100);
+/**
+ * Shape fields the viewer rewrites on every load or redraw (the engine's `setShapes` re-points the
+ * image / frame ids and resets the flags; stats are recomputed). They are not edits by the doctor,
+ * so they must not make an untouched image look changed.
+ */
+const VOLATILE_SHAPE_KEYS = new Set([
+  'highlighted',
+  'invalidated',
+  'cachedStats',
+  'referencedImageId',
+  'FrameOfReferenceUID',
+]);
 
-/** Order-independent summary of a document's marks: equal strings mean nothing changed. */
+/** JSON with object keys sorted and view-state keys dropped, so equal content gives an equal string. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([k, v]) => !VOLATILE_SHAPE_KEYS.has(k) && v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`);
+    return `{${entries.join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+/**
+ * Order-independent summary of a document's marks: equal strings mean nothing changed. It covers
+ * what a save persists per mark (`id`, `tool`, `comment`, the whole `shape`) compared exactly, so
+ * any coordinate, tool or shape-data change counts as an edit.
+ */
 export function annotationsFingerprint(list: ImageAnnotation[]): string {
-  return JSON.stringify(
+  return canonical(
     [...(list ?? [])]
-      .sort((a, b) => a.id.localeCompare(b.id))
-      .map((a) => [a.id, a.comment, rounded(a.shape)]),
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      .map((a) => [a.id, a.tool, a.comment, a.shape]),
   );
 }

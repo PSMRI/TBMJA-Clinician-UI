@@ -31,18 +31,52 @@ describe('annotationsFingerprint', () => {
     shape: { data: { handles: { points } } },
   });
 
-  it('ignores order and tiny float noise, notices comment and position changes', () => {
+  it('ignores list order and key order', () => {
     const a = mark('a', 'x', [[1, 2, 0]]);
     const b = mark('b', 'y', [[3, 4, 0]]);
     expect(annotationsFingerprint([a, b])).toBe(annotationsFingerprint([b, a]));
-    expect(annotationsFingerprint([a])).toBe(
-      annotationsFingerprint([mark('a', 'x', [[1.0000001, 2, 0]])]),
-    );
-    expect(annotationsFingerprint([a])).not.toBe(
-      annotationsFingerprint([mark('a', 'z', [[1, 2, 0]])]),
-    );
-    expect(annotationsFingerprint([a])).not.toBe(
-      annotationsFingerprint([mark('a', 'x', [[9, 2, 0]])]),
-    );
+    const reordered = { ...a, shape: { data: { handles: { points: [[1, 2, 0]] } } } };
+    expect(annotationsFingerprint([a])).toBe(annotationsFingerprint([reordered]));
+  });
+
+  it('notices comment, tool and any coordinate change, however small', () => {
+    const a = mark('a', 'x', [[10, 2, 0]]);
+    const differs = (other: ImageAnnotation) =>
+      expect(annotationsFingerprint([a])).not.toBe(annotationsFingerprint([other]));
+    differs(mark('a', 'z', [[10, 2, 0]]));
+    differs(mark('a', 'x', [[10.004, 2, 0]]));
+    differs(mark('a', 'x', [[9, 2, 0]]));
+    differs({ ...a, tool: 'EllipticalROI' });
+  });
+
+  it('notices an edit to shape data outside the handles', () => {
+    const a = mark('a', 'x', [[1, 2, 0]]);
+    const text = (t: string): ImageAnnotation => ({
+      ...a,
+      shape: { data: { handles: { points: [[1, 2, 0]] }, text: t } },
+    });
+    expect(annotationsFingerprint([text('one')])).not.toBe(annotationsFingerprint([text('two')]));
+  });
+
+  it('ignores fields the viewer rewrites on load (ids, flags, cached stats)', () => {
+    const a = mark('a', 'x', [[1, 2, 0]]);
+    const reloaded: ImageAnnotation = {
+      ...a,
+      shape: {
+        ...a.shape,
+        highlighted: true,
+        invalidated: true,
+        data: { ...(a.shape['data'] as object), cachedStats: { 'volume:1': { area: 3 } } },
+        metadata: { referencedImageId: 'wadouri:new', FrameOfReferenceUID: 'new-frame' },
+      },
+    };
+    const stored: ImageAnnotation = {
+      ...a,
+      shape: {
+        ...a.shape,
+        metadata: { referencedImageId: 'wadouri:old', FrameOfReferenceUID: 'old' },
+      },
+    };
+    expect(annotationsFingerprint([reloaded])).toBe(annotationsFingerprint([stored]));
   });
 });

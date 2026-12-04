@@ -308,9 +308,18 @@ export class CaseDetailComponent implements HasUnsavedChanges {
       ...m,
       ...Object.fromEntries(docs.map((d) => [d.documentID, d.annotations])),
     }));
+    // Drop an image's unsaved entry only if it still equals what was sent: marks edited while the
+    // request was in flight stay as unsaved edits.
     this.workMarks.update((w) => {
       const rest = { ...w };
-      for (const d of docs) delete rest[d.documentID];
+      for (const d of docs) {
+        const work = rest[d.documentID];
+        if (
+          work &&
+          annotationsFingerprint(work.annotations) === annotationsFingerprint(d.annotations)
+        )
+          delete rest[d.documentID];
+      }
       return rest;
     });
   }
@@ -386,6 +395,7 @@ export class CaseDetailComponent implements HasUnsavedChanges {
       .subscribe((yes) => {
         if (!yes) return;
         this.draftSub?.unsubscribe(); // an in-flight draft save must not land after the submit
+        if (this.draftStatus().state === 'saving') this.draftStatus.set({ state: 'idle' });
         this.saving.set(true);
         // Submit stores everything: the assessment and the marks that changed (in the same body).
         const sent = this.marksToSend();

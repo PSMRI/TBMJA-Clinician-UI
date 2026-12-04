@@ -35,6 +35,8 @@ const MAX_ZOOM = 30;
 
 /** Local (PNG / JPEG) images by id; the viewport asks the metadata provider about them like any image. */
 const localImages = new Map<string, { gray: boolean; rows: number; columns: number }>();
+/** Mounts currently holding each image id, so a stale mount never evicts an image a newer one uses. */
+const imageRefs = new Map<string, number>();
 
 /**
  * A plain image has no DICOM header, but the stack viewport insists on a modality (and a pixel module
@@ -128,6 +130,8 @@ export const ARROW_PLACEHOLDER_TEXT = '•';
 
 /** Handle returned for one mounted viewport. Everything the UI can do to it goes through here. */
 export interface ViewerHandle {
+  /** Switches marking on / off: off shows the marks view-only (no moving, resizing or drawing). */
+  setEditable(editable: boolean): void;
   setPrimaryTool(toolId: string): void;
   toggleInvert(): boolean;
   reset(): void;
@@ -260,6 +264,7 @@ export class CornerstoneEngine {
     element: HTMLDivElement,
     url: string,
     kind: 'dicom' | 'image' = 'dicom',
+    canAnnotate = true,
   ): Promise<ViewerHandle> {
     await this.init();
 
@@ -302,11 +307,18 @@ export class CornerstoneEngine {
         bindings: [{ mouseButton: MouseBindings.Auxiliary }],
       });
 
+    // Read-only: the marks are drawn but the annotation tools are only "enabled", which renders
+    // them without answering input (a passive tool would still let the user move / resize a mark).
+    let editable = canAnnotate;
+    let current: ViewerToolDef | undefined;
     const activate = (def: ViewerToolDef) => {
+      if (!editable && def.kind === 'annotation') return;
+      current = def;
       // Passivate everything that isn't a fixed secondary binding, then bind the chosen tool to left-click.
       for (const t of tools) {
-        if (!secondary.some((s) => s.name === t.tool.toolName))
-          group.setToolPassive(t.tool.toolName);
+        if (secondary.some((s) => s.name === t.tool.toolName)) continue;
+        if (!editable && t.kind === 'annotation') group.setToolEnabled(t.tool.toolName);
+        else group.setToolPassive(t.tool.toolName);
       }
       // A tool bound to several buttons needs all of them in one call.
       const own = secondary.filter((s) => s.name === def.tool.toolName).flatMap((s) => s.bindings);
@@ -341,10 +353,12 @@ export class CornerstoneEngine {
       if (initialVoi) viewport.setProperties({ voiRange: initialVoi });
     };
 
+    let imageId: string | undefined;
     try {
       // Load first: Cornerstone reports bad files as plain-object rejections that
       // otherwise escape setStack() and reach the global handler (blank page).
-      const imageId = kind === 'image' ? await this.cacheWebImage(url) : `wadouri:${url}`;
+      imageId = kind === 'image' ? await this.cacheWebImage(url) : `wadouri:${url}`;
+      imageRefs.set(imageId, (imageRefs.get(imageId) ?? 0) + 1);
       if (kind === 'dicom') {
         // The library also rejects its own cached promise; unhandled, that reaches the app's global
         // error page. The failure is reported below, so swallow this second copy.
@@ -364,7 +378,7 @@ export class CornerstoneEngine {
       applyInitialVoi();
       viewport.render();
     } catch (err) {
-      this.teardown(engine, toolGroupId);
+      this.teardown(engine, toolGroupId, imageId);
       throw err;
     }
 
@@ -390,6 +404,12 @@ export class CornerstoneEngine {
     element.addEventListener('wheel', onWheel, { passive: false });
 
     return {
+      setEditable: (value) => {
+        editable = value;
+        const def = current && (value || current.kind !== 'annotation') ? current : undefined;
+        activate(def ?? tools.find((t) => t.id === DEFAULT_PRIMARY_TOOL)!);
+        viewport.render();
+      },
       setPrimaryTool: (toolId) => {
         const def = tools.find((t) => t.id === toolId);
         if (def) activate(def);
@@ -418,7 +438,7 @@ export class CornerstoneEngine {
       destroy: () => {
         element.removeEventListener('wheel', onWheel);
         this.clearShapes(element, tools);
-        this.teardown(engine, toolGroupId);
+        this.teardown(engine, toolGroupId, imageId);
       },
     };
   }
@@ -457,6 +477,7 @@ export class CornerstoneEngine {
     const find = (uid: string) =>
       this.shapesOf(element, tools).find((s) => s.annotationUID === uid);
     const E = ToolEnums.Events;
+    const markTools = new Set(this.shapeTools(tools));
     return {
       getShapes: () => this.shapesOf(element, tools).map((s) => JSON.parse(JSON.stringify(s))),
       setShapes: (shapes) => {
@@ -500,7 +521,10 @@ export class CornerstoneEngine {
       onShapeEvent: (cb) => {
         const mine = (e: Event): ViewerShape | undefined => {
           const a = (e as CustomEvent<{ annotation?: ViewerShape }>).detail?.annotation;
-          return a && a.metadata.FrameOfReferenceUID === viewport.getFrameOfReferenceUID()
+          // Only our own marks: measurement tools (length / angle) fire the same events.
+          return a &&
+            markTools.has(a.metadata.toolName) &&
+            a.metadata.FrameOfReferenceUID === viewport.getFrameOfReferenceUID()
             ? a
             : undefined;
         };
@@ -530,9 +554,18 @@ export class CornerstoneEngine {
     }
   }
 
-  private teardown(engine: RenderingEngine, toolGroupId: string): void {
+  /** Frees this mount's viewport and, once no other mount uses it, its image (never the whole cache). */
+  private teardown(engine: RenderingEngine, toolGroupId: string, imageId?: string): void {
     ToolGroupManager.destroyToolGroup(toolGroupId);
     engine.destroy();
-    cache.purgeCache();
+    if (!imageId) return;
+    const left = (imageRefs.get(imageId) ?? 1) - 1;
+    if (left > 0) {
+      imageRefs.set(imageId, left);
+      return;
+    }
+    imageRefs.delete(imageId);
+    localImages.delete(imageId);
+    cache.removeImageLoadObject(imageId, { force: true });
   }
 }

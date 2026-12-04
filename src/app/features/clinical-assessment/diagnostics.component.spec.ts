@@ -2,7 +2,12 @@ import { Component, input, output } from '@angular/core';
 import { By } from '@angular/platform-browser';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Observable, of, throwError } from 'rxjs';
-import { ApiDeviceOrder, ApiDocumentLink, ImageAnnotation } from '../../core/models/case.model';
+import {
+  ApiDeviceOrder,
+  ApiDocumentLink,
+  Case,
+  ImageAnnotation,
+} from '../../core/models/case.model';
 import { buildCase } from '../../testing/case-fixtures';
 import { CasesService } from './cases.service';
 import { DicomViewerComponent } from '../viewer/dicom-viewer/dicom-viewer.component';
@@ -66,6 +71,7 @@ describe('DiagnosticsComponent - orders and documents', () => {
   function setup(
     orders: ApiDeviceOrder[],
     documentLink: (caseID: string, id: number) => Observable<ApiDocumentLink> = () => of(link()),
+    diagnostics: Case['diagnostics'] = { cxr: {}, naat: {} },
   ) {
     const asked: [string, number][] = [];
     TestBed.configureTestingModule({
@@ -86,7 +92,7 @@ describe('DiagnosticsComponent - orders and documents', () => {
       add: { imports: [StubViewerComponent] },
     });
     const fixture = TestBed.createComponent(DiagnosticsComponent);
-    fixture.componentRef.setInput('c', buildCase({ id: '7', deviceOrders: orders }));
+    fixture.componentRef.setInput('c', buildCase({ id: '7', deviceOrders: orders, diagnostics }));
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
     const tabs = (name: string) => [
@@ -213,6 +219,32 @@ describe('DiagnosticsComponent - orders and documents', () => {
     const { tabs, el } = setup([]);
     expect(tabs('Investigation orders').length).toBe(0);
     expect(el.textContent).toContain('No investigation results recorded.');
+  });
+
+  it('shows the app-recorded CXR and NAAT results when there are no device orders', () => {
+    const { el } = setup([], undefined, {
+      cxr: { result: 'Abnormal' },
+      naat: { result: 'Negative' },
+    });
+    expect(el.textContent).toContain('CXR result');
+    expect(el.textContent).toContain('Abnormal');
+    expect(el.textContent).toContain('NAAT result');
+    expect(el.textContent).toContain('Negative');
+    expect(el.textContent).not.toContain('No investigation results recorded.');
+  });
+
+  it('shows the structured NAAT outcome even without a result summary', () => {
+    const base = order(1, 'MTB');
+    const { el } = setup([
+      {
+        ...base,
+        results: [
+          { ...base.results[0], resultSummary: null, xrayState: null, naatState: 'POSITIVE' },
+        ],
+      },
+    ]);
+    expect(el.textContent).toContain('NAAT result');
+    expect(el.textContent).toContain('Positive');
   });
 
   it('no longer repeats the CXR / NAAT results or the "CXR image viewer" heading above the tabs', () => {

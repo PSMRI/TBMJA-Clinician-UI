@@ -80,6 +80,8 @@ export class DicomViewerComponent {
    * page keeps the list and stores it together with the assessment (Save draft / Submit).
    */
   readonly annotationsChange = output<ImageAnnotation[]>();
+  /** The image could not be loaded and the doctor pressed Retry: the page should fetch a fresh link. */
+  readonly retryRequested = output<void>();
 
   protected readonly maxLength = MAX_ANNOTATION_COMMENT_LENGTH;
   protected readonly toolLabel = TOOL_LABEL;
@@ -182,11 +184,18 @@ export class DicomViewerComponent {
       });
     });
 
+    // Switching the case between editable and read-only does not reload the image.
+    effect(() => {
+      const editable = this.canAnnotate();
+      untracked(() => this.handle?.setEditable(editable));
+    });
+
     // Report every change of the marks to the page (not the initial restore of what it handed in).
     effect(() => {
       const list = this.savedItems().map((i) => this.toAnnotation(i));
       if (!this.restoredMarks()) return;
       untracked(() => {
+        if (!this.canAnnotate()) return; // view-only: never report changes
         const fp = this.fingerprint(list);
         if (fp === this.lastReported) return;
         this.lastReported = fp;
@@ -234,7 +243,8 @@ export class DicomViewerComponent {
   }
 
   protected retry(): void {
-    void this.load(this.host().nativeElement, this.dicomUrl(), this.kind());
+    // The download link may have expired: the page fetches a fresh one, which rebuilds this viewer.
+    this.retryRequested.emit();
   }
 
   // ---- marks & comments ----------------------------------------------------------------
@@ -383,9 +393,10 @@ export class DicomViewerComponent {
     this.status.set('loading');
     this.blocked.set(false);
     try {
-      const handle = await this.engine.mount(el, url, kind);
+      const handle = await this.engine.mount(el, url, kind, this.canAnnotate());
       if (gen !== this.generation) return handle.destroy(); // superseded / destroyed while loading
       this.handle = handle;
+      handle.setEditable(this.canAnnotate()); // it may have changed while the image loaded
       this.offRender = handle.onRender(() => this.renderTick.update((n) => n + 1));
       // Window resize / full screen change the viewport size; re-sync so marks stay on the image.
       this.resizeObserver = new ResizeObserver(() => {

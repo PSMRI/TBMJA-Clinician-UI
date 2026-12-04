@@ -179,6 +179,8 @@ export class AssessmentFormComponent implements OnInit {
   });
 
   private initial = '';
+  /** The form's values as they were when the last save / submit payload was emitted. */
+  private emittedSnapshot: string | null = null;
   /** Edited since the last successful save. */
   readonly unsaved = signal(false);
 
@@ -268,11 +270,18 @@ export class AssessmentFormComponent implements OnInit {
     return this.form.dirty;
   }
 
-  /** Called by the page after a successful draft save so leaving doesn't prompt. */
+  /**
+   * Called by the page after a successful save. What was saved is the payload emitted when the
+   * request started, so that snapshot becomes the baseline; if the doctor kept typing while the
+   * request ran, the form stays dirty and the unsaved-changes prompts keep working.
+   */
   markSaved(): void {
-    this.unsaved.set(false);
-    this.form.markAsPristine();
-    this.initial = JSON.stringify(this.form.getRawValue());
+    const now = JSON.stringify(this.form.getRawValue());
+    this.initial = this.emittedSnapshot ?? now;
+    if (this.initial === now) {
+      this.unsaved.set(false);
+      this.form.markAsPristine();
+    }
   }
 
   protected toggle<T>(control: FormControl<T[]>, value: T): void {
@@ -302,6 +311,7 @@ export class AssessmentFormComponent implements OnInit {
   /** The page's Save draft button: save what is there right now (no validation). */
   onSaveDraft(): void {
     if (!this.editable()) return;
+    this.emittedSnapshot = JSON.stringify(this.form.getRawValue());
     this.saveDraft.emit(this.payload());
   }
 
@@ -310,6 +320,7 @@ export class AssessmentFormComponent implements OnInit {
     if (!this.editable()) return false;
     this.form.markAllAsTouched();
     if (this.form.invalid) return false;
+    this.emittedSnapshot = JSON.stringify(this.form.getRawValue());
     this.submitted.emit(this.payload());
     return true;
   }
@@ -335,6 +346,11 @@ export class AssessmentFormComponent implements OnInit {
 
   /** Enables/disables fields according to the PRD dependency rules. */
   private syncState(): void {
+    // A read-only form stays disabled whoever calls this (Cancel, switching versions ...).
+    if (!this.editable()) {
+      if (this.form.enabled) this.form.disable({ emitEvent: false });
+      return;
+    }
     const f = this.form.controls;
     const hasCxr = this.case().cxrAvailable;
     const qualityOk = hasCxr && f.cxrQualityAdequate.value !== false;

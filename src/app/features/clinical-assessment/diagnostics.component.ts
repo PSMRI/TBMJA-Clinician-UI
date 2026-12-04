@@ -25,7 +25,12 @@ import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
 import { ZardSelectImports } from 'Common-UI/v2/ui/select';
 
 /** A device order as the dropdown and the details use it. */
-type OrderRow = ApiDeviceOrder & { label: string; option: string; xrayState: string | undefined };
+type OrderRow = ApiDeviceOrder & {
+  label: string;
+  option: string;
+  xrayState: string | undefined;
+  naatState: string | undefined;
+};
 
 const orderedLabel = (iso: string): string => {
   const d = new Date(iso);
@@ -96,6 +101,12 @@ const orderedLabel = (iso: string): string => {
                   <dd>{{ o.xrayState }}</dd>
                 </div>
               }
+              @if (o.naatState) {
+                <div>
+                  <dt class="text-xs text-muted-foreground">NAAT result</dt>
+                  <dd>{{ o.naatState }}</dd>
+                </div>
+              }
               @if (o.reasonToClose) {
                 <div>
                   <dt class="text-xs text-muted-foreground">Reason closed</dt>
@@ -157,6 +168,7 @@ const orderedLabel = (iso: string): string => {
                               [annotations]="annotations()[document()!.documentID] ?? []"
                               [canAnnotate]="canAnnotate()"
                               [author]="author()"
+                              (retryRequested)="reloadDocument()"
                               (annotationsChange)="
                                 annotationsChange.emit({
                                   documentID: document()!.documentID,
@@ -197,7 +209,23 @@ const orderedLabel = (iso: string): string => {
           <p class="mt-1 text-sm">{{ d().cyTb }}</p>
         </div>
       }
-      @if (!orders().length && !d().cyTb && !d().liquidCulture) {
+      @if (!orders().length) {
+        @if (d().cxr.result) {
+          <div>
+            <h3 class="text-sm font-semibold">CXR result</h3>
+            <p class="mt-1 text-sm">{{ d().cxr.result }}</p>
+          </div>
+        }
+        @if (d().naat.result) {
+          <div>
+            <h3 class="text-sm font-semibold">NAAT result</h3>
+            <p class="mt-1 text-sm">{{ d().naat.result }}</p>
+          </div>
+        }
+      }
+      @if (
+        !orders().length && !d().cxr.result && !d().naat.result && !d().cyTb && !d().liquidCulture
+      ) {
         <p class="text-sm text-muted-foreground">No investigation results recorded.</p>
       }
       @if (d().liquidCulture) {
@@ -235,6 +263,7 @@ export class DiagnosticsComponent {
           label,
           option: `${label} · ${orderedLabel(o.orderedOn)}`,
           xrayState: humanize(o.results?.[0]?.xrayState),
+          naatState: humanize(o.results?.[0]?.naatState),
         };
       }),
   );

@@ -405,4 +405,36 @@ describe('AssessmentFormComponent (PRD rules)', () => {
     TestBed.inject(HttpTestingController).expectNone((r) => r.url.includes('/kb/'));
     expect(true).toBeTrue();
   });
+
+  it('keeps the form dirty when the doctor typed while a draft save was in flight', () => {
+    setup(withCxr());
+    f().controls.notes.setValue('Notes at the time of the save press.');
+    f().controls.notes.markAsDirty();
+    cmp.onSaveDraft(); // payload (and snapshot) taken here
+    f().controls.notes.setValue('Notes at the time of the save press, plus more typed later.');
+    cmp.markSaved(); // the request succeeded
+    expect(cmp.hasUnsavedChanges()).toBeTrue();
+    expect(cmp.unsaved()).toBeTrue();
+  });
+
+  it('is clean after a save when nothing changed meanwhile', () => {
+    setup(withCxr());
+    f().controls.notes.setValue('Notes at the time of the save press.');
+    f().controls.notes.markAsDirty();
+    cmp.onSaveDraft();
+    cmp.markSaved();
+    expect(cmp.hasUnsavedChanges()).toBeFalse();
+    expect(cmp.unsaved()).toBeFalse();
+  });
+
+  it('stays disabled when read-only, also after Cancel re-applies the field rules', () => {
+    setup(withCxr());
+    fixture.componentRef.setInput('editable', false);
+    fixture.detectChanges();
+    expect(f().disabled).toBeTrue();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (cmp as any).syncState();
+    expect(f().controls.notes.disabled).toBeTrue();
+    expect(f().controls.outcome.disabled).toBeTrue();
+  });
 });

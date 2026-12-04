@@ -14,7 +14,7 @@ import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
 import { ZardFormImports } from 'Common-UI/v2/ui/form';
 import { ZardInputDirective } from 'Common-UI/v2/ui/input';
 import { ZardSelectImports } from 'Common-UI/v2/ui/select';
-import { Subject, catchError, debounceTime, distinctUntilChanged, of, switchMap, tap } from 'rxjs';
+import { Subject, catchError, debounceTime, filter, of, switchMap, tap } from 'rxjs';
 import {
   ApiCaseSort,
   CaseCounts,
@@ -119,7 +119,8 @@ export class CaseListComponent {
   protected readonly counts = signal<CaseCounts | null>(null);
   private readonly reloadTick = signal(0);
   /** caseID whose "Mark in review" call is running. */
-  protected readonly markingId = signal<string | null>(null);
+  /** Beneficiaries whose "Review" request is in flight (each card tracks its own). */
+  protected readonly markingIds = signal<ReadonlySet<string>>(new Set());
 
   private readonly request = computed<CaseListRequest>(() => ({
     tab: this.activeTab() === 'completed' ? 'COMPLETED' : 'PENDING',
@@ -190,7 +191,13 @@ export class CaseListComponent {
 
     // Typing in the search box updates the URL once the user pauses.
     this.typed$
-      .pipe(debounceTime(300), distinctUntilChanged(), takeUntilDestroyed())
+      .pipe(
+        debounceTime(300),
+        // Compared with what the URL holds now, not the last typed value: after Back the same
+        // search must be accepted again, while an unchanged active search is skipped.
+        filter((value) => value.trim().slice(0, 100) !== this.search()),
+        takeUntilDestroyed(),
+      )
       .subscribe((value) => this.go({ q: value.trim() || null, page: null }));
   }
 
@@ -201,15 +208,17 @@ export class CaseListComponent {
 
   /** Claims the beneficiary for review, then refreshes the page and the tab numbers from the server. */
   protected markInReview(caseID: string): void {
-    this.markingId.set(caseID);
+    if (this.markingIds().has(caseID)) return;
+    const done = () => this.markingIds.update((s) => new Set([...s].filter((id) => id !== caseID)));
+    this.markingIds.update((s) => new Set(s).add(caseID));
     this.service.markInReview(caseID).subscribe({
       next: () => {
-        this.markingId.set(null);
+        done();
         toast.success('Marked as in review');
         this.reloadTick.update((n) => n + 1);
         this.loadCounts();
       },
-      error: () => this.markingId.set(null), // the error popup already explains why
+      error: done, // the error popup already explains why
     });
   }
 

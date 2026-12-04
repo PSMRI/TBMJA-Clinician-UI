@@ -136,7 +136,7 @@
           [item]="c"
           [basePath]="def().path"
           [listQuery]="listQuery()"
-          [marking]="markingId() === c.id"
+          [marking]="markingIds().has(c.id)"
           (markInReview)="markInReview($event)"
         />
       } @empty {

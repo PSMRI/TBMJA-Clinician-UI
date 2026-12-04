@@ -31,6 +31,7 @@ describe('DicomViewerComponent - marks without a comment', () => {
     shapes = [];
     emitted = [];
     const handle: ViewerHandle = {
+      setEditable: () => undefined,
       setPrimaryTool: () => undefined,
       toggleInvert: () => false,
       reset: () => undefined,

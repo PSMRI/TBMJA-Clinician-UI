@@ -75,6 +75,19 @@ npm run build      # production
 
 **Environments:** `src/environments/environment.ts` is git-ignored (a local scratch copy, as in MMU-UI and ADMIN-UI); `npm start/build/test` create it from `environment.development.ts` when missing (`scripts/ensure-environment.mjs`), so a fresh clone works. Angular swaps it for a tracked file per configuration: `environment.development.ts` (serve/watch), `environment.prod.ts` (production build), `environment.test.ts` (unit tests). Edit those, not `environment.ts`. If you call `ng` directly on a fresh clone, run `npm run ensure-env` first.
 
+**CI / deployment build:** `npm run build-ci` renders the git-ignored `src/environments/environment.ci.ts` from `environment.ci.ts.template` (`scripts/ci-prebuild.mjs`) and builds with `--configuration ci`. The pipeline sets the values as environment variables; unset ones fall back to `https://amritdemo.piramalswasthya.org/`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `COMMON_API_BASE` | `<base>/common-api/` | Common-API (login, logout, session) |
+| `CLINICIAN_API_BASE` | `<base>/tbmja-api/` | Clinical Assessment API |
+| `EXTEND_SESSION_URL` | `<CLINICIAN_API_BASE>common/extend/redisSession` | "Stay signed in" endpoint |
+| `SESSION_STORAGE_ENC_KEY` | *(none, set it in the pipeline)* | `encKey` for Common-UI's session storage |
+| `SESSION_WARN_AFTER_MS` | `1620000` (27 min) | Idle time before the expiry prompt |
+| `VIEWER_ANNOTATIONS` / `VIEWER_MEASUREMENTS` | `true` / `false` | Viewer feature flags |
+
+`build-dev` and `build-prod` build with the tracked `environment.development.ts` / `environment.prod.ts`.
+
 **Signing in:** with a real AMRIT user. There is no mock backend and no demo account: every call goes to the APIs configured in `src/environments/` (see *Authentication* and the API sections above).
 
 ## What's in it (aligned to the TBMJA PRD - Clinical Specialist)

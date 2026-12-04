@@ -6,8 +6,8 @@ import { Environment } from './environment.model';
  *
  * Hosts and API paths follow MMU-UI's environment.prod.ts.
  */
-const commonIP = 'https://amritwprdev.piramalswasthya.org/';
-const clinicianIP = 'https://amritwprdev.piramalswasthya.org/';
+const commonIP = 'https://amritdemo.piramalswasthya.org/';
+const clinicianIP = 'https://amritdemo.piramalswasthya.org/';
 
 const COMMON_API = `${commonIP}common-api/`; // login / logout / session (same service MMU-UI uses)
 // ASSUMPTION: context path of the Clinical Specialist backend - confirm with the backend team.

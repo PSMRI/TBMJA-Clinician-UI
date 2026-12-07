@@ -50,6 +50,7 @@
           },
           "configurations": {
             "production": {
+              "baseHref": "/tbmja-clinician/",
               "budgets": [
                 {
                   "type": "initial",
@@ -71,6 +72,7 @@
               ]
             },
             "ci": {
+              "baseHref": "/tbmja-clinician/",
               "budgets": [
                 {
                   "type": "initial",

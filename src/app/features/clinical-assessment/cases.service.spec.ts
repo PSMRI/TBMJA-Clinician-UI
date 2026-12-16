@@ -127,7 +127,7 @@ describe('CasesService.counts', () => {
         assessmentDate: '2026-11-27',
         doctorUserID: 2541,
         doctorName: 'chetan03',
-        specialistType: 'MEDICAL_OFFICER',
+        specialisation: 'Medical Officer (MO)',
         cxrAvailable: true,
         cxrQualityAdequate: true,
         cxrInterpretation: 'Right upper zone opacity',

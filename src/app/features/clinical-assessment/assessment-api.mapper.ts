@@ -185,12 +185,6 @@ export function assessmentToPayload(a: ApiAssessmentDraft): AssessmentPayload {
   };
 }
 
-const SPECIALISTS: Record<string, string> = {
-  MEDICAL_OFFICER: 'Medical Officer (MO)',
-  CHEST_PHYSICIAN: 'Chest Physician',
-  RADIOLOGIST: 'Radiologist',
-};
-
 /** A submitted assessment -> a row of "previous visits". */
 /** The stored marks of an assessment, per image (documentID). */
 export function assessmentMarks(
@@ -217,13 +211,7 @@ export function assessmentToRecord(a: ApiAssessmentDraft): AssessmentRecord {
     id: String(a.assessmentID),
     visitNo: a.visitNo ?? undefined,
     specialistName: a.doctorName,
-    specialistType:
-      SPECIALISTS[a.specialistType] ??
-      a.specialistType
-        .toLowerCase()
-        .split('_')
-        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-        .join(' '),
+    specialisation: a.specialisation?.trim() || null,
     submittedAt: a.submittedAt ?? a.lastSavedAt ?? a.assessmentDate,
   };
 }

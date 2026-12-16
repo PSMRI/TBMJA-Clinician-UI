@@ -170,7 +170,11 @@
           @if (x.status === 'completed' && submittedAssessment(); as latest) {
             @if (form()?.version()?.record ?? latest; as v) {
               <p class="mb-4 text-xs text-muted-foreground">
-                Submitted by <b>{{ v.specialistName }}</b> ({{ v.specialistType }}) on
+                Submitted by <b>{{ v.specialistName }}</b>
+                @if (v.specialisation) {
+                  ({{ v.specialisation }})
+                }
+                on
                 {{ v.submittedAt | date: 'dd MMM yyyy, h:mm a' }}. Read-only.
               </p>
             }

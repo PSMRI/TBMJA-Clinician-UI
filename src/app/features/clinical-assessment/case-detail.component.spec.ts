@@ -20,7 +20,7 @@ const record = (n: number, over: Partial<AssessmentRecord> = {}): AssessmentReco
   id: String(100 + n),
   visitNo: n,
   specialistName: `Dr. ${n}`,
-  specialistType: 'Chest Physician',
+  specialisation: 'Chest Physician',
   submittedAt: `2026-11-${10 + n}T10:00:00`,
   assessmentDate: `2026-11-${10 + n}`,
   cxrQualityAdequate: true,

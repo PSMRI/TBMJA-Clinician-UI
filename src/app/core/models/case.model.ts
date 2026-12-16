@@ -390,8 +390,8 @@ export interface ApiAssessmentDraft {
   assessmentDate: string;
   doctorUserID: number;
   doctorName: string;
-  /** e.g. MEDICAL_OFFICER */
-  specialistType: string;
+  /** Plain label, e.g. "Chest Physician"; may be absent. */
+  specialisation?: string | null;
   cxrAvailable: boolean;
   cxrQualityAdequate: boolean | null;
   cxrInterpretation: string | null;
@@ -749,7 +749,8 @@ export interface AssessmentRecord extends AssessmentPayload {
   /** 1-based visit number the backend assigned on submit. */
   visitNo?: number;
   specialistName: string;
-  specialistType: string;
+  /** null when the API doesn't send it. */
+  specialisation: string | null;
   submittedAt: string;
 }
 

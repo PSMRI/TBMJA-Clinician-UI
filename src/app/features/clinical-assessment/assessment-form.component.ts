@@ -146,6 +146,13 @@ export class AssessmentFormComponent implements OnInit {
   protected readonly versions = computed(() => this.case().assessmentVersions ?? []);
   /** The assessment the form shows: the newest one until the doctor picks another. */
   readonly version = signal<AssessmentVersion | null>(null);
+  /** A submitted assessment shows who submitted it; otherwise the logged-in specialist. */
+  protected readonly header = computed(() => {
+    const r = this.version()?.record;
+    if (r) return { name: r.specialistName || 'NA', type: r.specialisation || 'NA' };
+    const s = this.specialist();
+    return { name: s.fullName, type: s.specialistType };
+  });
   protected readonly versionOptions = computed(() =>
     this.versions().map((v) => ({
       value: v.id,

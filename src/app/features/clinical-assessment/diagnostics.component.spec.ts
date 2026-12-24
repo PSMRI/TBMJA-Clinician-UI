@@ -101,23 +101,34 @@ describe('DiagnosticsComponent - orders and documents', () => {
     return { fixture, el, tabs, asked };
   }
 
-  it('lists the orders in a dropdown, newest first by orderedOn, the newest selected', () => {
+  it('lists Chest X-ray before NAAT, newest first within a type, the first selected', () => {
     const { el, fixture } = setup([
-      order(1, 'MTB', [], { orderedOn: '2026-11-01T10:00:00' }),
-      order(2, 'XRAY_CHEST', [], { orderedOn: '2026-11-29T10:00:00' }),
+      order(1, 'MTB', [], { orderedOn: '2026-11-30T10:00:00' }),
+      order(2, 'XRAY_CHEST', [], { orderedOn: '2026-11-01T10:00:00' }),
+      order(3, 'XRAY_CHEST', [], { orderedOn: '2026-11-29T10:00:00' }),
     ]);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const orders = (fixture.componentInstance as any).orders() as { label: string }[];
-    expect(orders.map((o) => o.label)).toEqual(['Chest X-ray', 'MTB']);
+    const orders = (fixture.componentInstance as any).orders() as {
+      orderID: number;
+      option: string;
+    }[];
+    expect(orders.map((o) => o.orderID)).toEqual([3, 2, 1]);
+    expect(orders.map((o) => o.option.split(' · ')[0])).toEqual([
+      'Chest X-ray Result',
+      'Chest X-ray Result',
+      'Naat Test Result',
+    ]);
     expect(el.querySelector('z-select[aria-label="Investigation order"]')).toBeTruthy();
-    expect(el.querySelector('dl dd')?.textContent?.trim()).toBe('Chest X-ray');
-    expect(el.textContent).toContain('Results');
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((fixture.componentInstance as any).order().label).toBe('Chest X-ray');
+    expect(el.textContent).toContain('Chest X-ray and Naat Test Results');
   });
 
   it('shows no dropdown when there is only one order', () => {
-    const { el } = setup([order(1, 'XRAY_CHEST')]);
+    const { el, fixture } = setup([order(1, 'XRAY_CHEST')]);
     expect(el.querySelector('z-select[aria-label="Investigation order"]')).toBeNull();
-    expect(el.querySelector('dl dd')?.textContent?.trim()).toBe('Chest X-ray');
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((fixture.componentInstance as any).order().label).toBe('Chest X-ray');
   });
 
   it('shows the first result of the order: its summary and X-ray state', () => {
@@ -139,10 +150,22 @@ describe('DiagnosticsComponent - orders and documents', () => {
       ]),
     ]);
     expect(tabs('Documents').map((t) => t.textContent?.trim())).toEqual([
-      'Chest X-ray',
+      'View Chest X-ray Image',
       'Chest X-ray (annotated)',
     ]);
   });
+
+  for (const [contentType, fileName, label] of [
+    ['application/dicom', 'a.dcm', 'View Chest X-ray DICOM Image'],
+    ['image/png', 'a.png', 'View Chest X-ray Image'],
+    ['image/jpeg', 'a.jpg', 'View Chest X-ray Image'],
+  ]) {
+    it(`names the ${contentType} chest X-ray "${label}"`, () => {
+      const xray = { ...doc(132, 'XRAY_CHEST', fileName), contentType };
+      const { tabs } = setup([order(2, 'XRAY_CHEST', [xray])]);
+      expect(tabs('Documents')[0].textContent?.trim()).toBe(label);
+    });
+  }
 
   it('opens the first document through the documents API with the case and document id', () => {
     const { el, asked } = setup([order(2, 'XRAY_CHEST', [doc(132, 'XRAY_CHEST', 'a.png')])]);

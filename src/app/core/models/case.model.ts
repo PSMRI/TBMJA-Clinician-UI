@@ -571,11 +571,6 @@ export interface ApiVisit {
 
 export interface ApiBeneficiaryDetail {
   caseID: number;
-  /**
-   * May the logged-in doctor edit the assessment of this visit? The single source of truth for
-   * read-only vs editable: the page follows it and does not derive it from anything else.
-   */
-  draftEditable?: boolean;
   /** Every visit of the beneficiary (the visit dropdown's source). */
   visits?: ApiVisit[];
   /** The visit this response is for (the latest one unless a visitCode was asked for). */
@@ -796,10 +791,10 @@ export interface Case extends Omit<
   nikshayId?: string | null;
   /** Registration details (DOB, address, occupation ...). */
   profile?: ApiProfile;
-  /** May the logged-in doctor edit the assessment now? (they hold the review lock, case not completed) */
-  draftEditable: boolean;
   /** Who has the case in review, if anyone. */
   lock: CaseLock | null;
+  /** False when nothing says whether the case is still open: the page is then read-only. */
+  statusKnown: boolean;
   summary: ClinicalSummary;
   diagnostics: Diagnostics;
   /** Submitted visits, oldest first. */

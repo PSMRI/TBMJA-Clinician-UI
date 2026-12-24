@@ -92,10 +92,7 @@ export class AssessmentFormComponent implements OnInit {
   readonly case = input.required<Case>();
   readonly specialist = input.required<ClinicalSpecialist>();
   readonly saving = input(false);
-  /**
-   * May the doctor edit now? (the backend's `draftEditable`: they hold the review lock and the case
-   * is open). When false the whole form is read-only and Save draft / Submit are disabled.
-   */
+  /** False only for viewing a completed case: the whole form is then read-only. */
   readonly editable = input(true);
   /**
    * Values to show instead of the case's saved draft, e.g. a submitted visit that is viewed
@@ -192,7 +189,7 @@ export class AssessmentFormComponent implements OnInit {
   readonly unsaved = signal(false);
 
   constructor() {
-    // Read-only (no review lock / not mine / completed): the whole form is disabled.
+    // Read-only (completed case): the whole form is disabled.
     effect(() => {
       const ok = this.editable();
       untracked(() => {

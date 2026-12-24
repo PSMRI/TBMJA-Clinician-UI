@@ -526,7 +526,7 @@ describe('mapper helpers', () => {
   });
 });
 
-describe('editing rules (draftEditable) and saved assessments', () => {
+describe('review lock and saved assessments', () => {
   const draft = {
     assessmentID: 12,
     visitNo: null,
@@ -550,23 +550,16 @@ describe('editing rules (draftEditable) and saved assessments', () => {
     submittedAt: null,
     lastSavedAt: '2026-11-27T18:20:00',
   };
-  const mine = { byDoctor: 'chetan03', mine: true, lockedUntil: '2026-11-28T18:20:00' };
   const other = { byDoctor: 'Dr X', mine: false, lockedUntil: '2026-11-28T18:20:00' };
 
-  it("the beneficiary response's draftEditable is the only rule (true / false)", () => {
-    expect(toCase({ ...REAL, draftEditable: true }).draftEditable).toBeTrue();
-    expect(toCase({ ...REAL, draftEditable: false }).draftEditable).toBeFalse();
-  });
-
-  it('nothing else makes the case editable: not the lock, not the assessments call, not the status', () => {
-    expect(toCase(REAL, { inReview: mine }).draftEditable).toBeFalse(); // no key = read-only
-    expect(
-      toCase({ ...REAL, draftEditable: false }, { inReview: mine }, [draft as never]).draftEditable,
-    ).toBeFalse();
-    expect(
-      toCase({ ...REAL, draftEditable: true }, { status: 'COMPLETED', inReview: other })
-        .draftEditable,
-    ).toBeTrue(); // the server said so
+  it('knows the status from the list, else only that a submitted case is completed', () => {
+    expect(toCase(REAL, { status: 'PENDING_INITIAL' }).statusKnown).toBeTrue();
+    expect(toCase(REAL).statusKnown).toBeFalse();
+    expect(toCase(REAL, {}, [draft as never]).statusKnown).toBeFalse();
+    const done = { ...draft, draft: false, resultingStatus: 'COMPLETED' };
+    const c = toCase(REAL, {}, [done as never]);
+    expect(c.status).toBe('completed');
+    expect(c.statusKnown).toBeTrue();
   });
 
   it('keeps who holds the lock', () => {

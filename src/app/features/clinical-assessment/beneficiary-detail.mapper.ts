@@ -23,7 +23,7 @@ export interface ListingContext {
   status?: string;
   listedOn?: string;
   hasNewEvidence?: boolean;
-  /** Who has the case in review (the list card's `inReview`); tells whether the doctor may edit. */
+  /** Who has the case in review (the list card's `inReview`). */
   inReview?: CaseLock | null;
 }
 
@@ -460,14 +460,19 @@ export function toCase(
   const g = guardian(d);
   const addr = p.currentAddress ?? p.permanentAddress;
   const raw = listing.status ?? '';
-  const completed = raw.startsWith('COMPLETED');
+  const latest = d.screenings[0];
+  const { drafts, submitted } = splitAssessments(saved);
+  // The detail calls carry no case status. Without the list's (a new tab, a pasted link) only a
+  // submitted assessment can tell that the case is completed; otherwise the status is unknown.
+  const completed =
+    raw.startsWith('COMPLETED') ||
+    (!raw && submitted.some((a) => a.resultingStatus?.startsWith('COMPLETED')));
+  const statusKnown = completed || raw.startsWith('PENDING');
   const pendingType: PendingType | undefined = completed
     ? undefined
     : raw.includes('RE_REVIEW')
       ? 're-review'
       : 'initial';
-  const latest = d.screenings[0];
-  const { drafts, submitted } = splitAssessments(saved);
   // Oldest first, so the last entry is the latest visit.
   const assessments = submitted.map(assessmentToRecord);
   const latestDraft = drafts[drafts.length - 1];
@@ -485,8 +490,6 @@ export function toCase(
     }));
   const lock = listing.inReview ?? null;
   const visits = buildVisits(d);
-  // The beneficiary call's `draftEditable` is the only rule (missing = read-only).
-  const draftEditable = d.draftEditable === true;
 
   return {
     id: String(d.caseID),
@@ -505,6 +508,7 @@ export function toCase(
     listedOn: listing.listedOn ?? '',
     status: completed ? 'completed' : 'pending',
     pendingType,
+    statusKnown,
     hasDraft: !!draft,
     hasNewEvidence: listing.hasNewEvidence ?? false,
     tbSymptomStatus:
@@ -531,7 +535,6 @@ export function toCase(
     visits,
     deviceOrders: d.deviceOrders,
     draft,
-    draftEditable,
     lock,
   };
 }

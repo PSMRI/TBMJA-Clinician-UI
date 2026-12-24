@@ -111,7 +111,6 @@ describe('AssessmentFormComponent (PRD rules)', () => {
     it('a re-review case starts from its newest saved assessment (today as the date)', () => {
       setup({
         ...withCxr(),
-        draftEditable: true,
         assessmentVersions: [
           version('2', false, '2026-11-25T10:00:00', 'Newest notes here'),
           version('1', false, '2026-11-20T10:00:00', 'Older notes here'),
@@ -244,7 +243,7 @@ describe('AssessmentFormComponent (PRD rules)', () => {
     });
   });
 
-  describe('read-only until the doctor may edit (draftEditable)', () => {
+  describe('read-only mode (completed case)', () => {
     const el = () => fixture.nativeElement as HTMLElement;
 
     it('editable: the fields are enabled', () => {

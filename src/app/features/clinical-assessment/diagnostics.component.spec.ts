@@ -150,10 +150,22 @@ describe('DiagnosticsComponent - orders and documents', () => {
       ]),
     ]);
     expect(tabs('Documents').map((t) => t.textContent?.trim())).toEqual([
-      'View Chest X-ray DICOM Image',
+      'View Chest X-ray Image',
       'Chest X-ray (annotated)',
     ]);
   });
+
+  for (const [contentType, fileName, label] of [
+    ['application/dicom', 'a.dcm', 'View Chest X-ray DICOM Image'],
+    ['image/png', 'a.png', 'View Chest X-ray Image'],
+    ['image/jpeg', 'a.jpg', 'View Chest X-ray Image'],
+  ]) {
+    it(`names the ${contentType} chest X-ray "${label}"`, () => {
+      const xray = { ...doc(132, 'XRAY_CHEST', fileName), contentType };
+      const { tabs } = setup([order(2, 'XRAY_CHEST', [xray])]);
+      expect(tabs('Documents')[0].textContent?.trim()).toBe(label);
+    });
+  }
 
   it('opens the first document through the documents API with the case and document id', () => {
     const { el, asked } = setup([order(2, 'XRAY_CHEST', [doc(132, 'XRAY_CHEST', 'a.png')])]);

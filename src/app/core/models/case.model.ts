@@ -793,6 +793,8 @@ export interface Case extends Omit<
   profile?: ApiProfile;
   /** Who has the case in review, if anyone. */
   lock: CaseLock | null;
+  /** False when nothing says whether the case is still open: the page is then read-only. */
+  statusKnown: boolean;
   summary: ClinicalSummary;
   diagnostics: Diagnostics;
   /** Submitted visits, oldest first. */

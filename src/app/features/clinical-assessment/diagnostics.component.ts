@@ -11,6 +11,7 @@ import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';
 import {
   ApiDeviceOrder,
+  ApiDocument,
   ApiDocumentLink,
   Case,
   DocumentAnnotations,
@@ -55,9 +56,8 @@ const OPTION_LABELS: Record<string, string> = {
   MTB: 'Naat Test Result',
 };
 
-/** Document tag names; other document types use the order tags' wording. */
+/** Document tag names by type; other types use the order tags' wording. */
 const DOCUMENT_LABELS: Record<string, string> = {
-  XRAY_CHEST: 'View Chest X-ray DICOM Image',
   CAD: 'View Chest X-ray AI Report',
 };
 
@@ -141,7 +141,7 @@ const DOCUMENT_LABELS: Record<string, string> = {
                       [title]="doc.available ? doc.fileName : 'Not available'"
                       (click)="pickedDocument.set(doc.documentID)"
                     >
-                      {{ docLabel(doc.documentType) }}
+                      {{ docLabel(doc) }}
                     </button>
                   }
                 </div>
@@ -278,8 +278,15 @@ export class DiagnosticsComponent {
     const all = this.orders();
     return all.find((o) => o.orderID === this.pickedOrder()) ?? all[0] ?? null;
   });
-  protected readonly docLabel = (type: string): string =>
-    DOCUMENT_LABELS[type] ?? orderTypeLabel(type);
+  protected readonly docLabel = (doc: ApiDocument): string => {
+    // A chest X-ray may be a DICOM file or a plain picture: only the former is called DICOM.
+    if (doc.documentType === 'XRAY_CHEST') {
+      return documentFormat(doc) === 'DICOM'
+        ? 'View Chest X-ray DICOM Image'
+        : 'View Chest X-ray Image';
+    }
+    return DOCUMENT_LABELS[doc.documentType] ?? orderTypeLabel(doc.documentType);
+  };
 
   private readonly service = inject(CasesService);
   protected readonly pickedDocument = signal<number | null>(null);

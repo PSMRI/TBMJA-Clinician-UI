@@ -88,7 +88,7 @@
     <app-collapsible-section title="Diagnostics and CXR image viewer" [(open)]="diagnosticsOpen">
       <app-diagnostics
         [c]="x"
-        [canAnnotate]="x.status === 'pending'"
+        [canAnnotate]="x.status === 'pending' && x.statusKnown"
         [author]="auth.user()?.fullName ?? ''"
         [annotations]="marksByDoc()"
         [resetKey]="marksReset()"
@@ -112,10 +112,16 @@
         @if (auth.user(); as user) {
           <!-- The form is rebuilt per visit so it starts from that visit's saved draft. -->
           @if (x.status === 'pending') {
+            @if (!x.statusKnown) {
+              <p role="status" class="mb-4 rounded-md border bg-muted px-4 py-3 text-sm">
+                Read-only: the status of this case is not known. Open it from the list to edit it.
+              </p>
+            }
             @for (v of [selectedVisitCode()]; track v) {
               <app-assessment-form
                 [case]="x"
                 [specialist]="user"
+                [editable]="x.statusKnown"
                 (submitted)="submit($event)"
                 (saveDraft)="saveDraft($event)"
                 (closed)="closeForm()"
@@ -144,7 +150,7 @@
     </div>
   </div>
 
-  @if (x.status === 'pending') {
+  @if (x.status === 'pending' && x.statusKnown) {
     <!-- Page-level actions: they cover the whole page - the assessment form and the marks on the images. -->
     <div
       class="sticky bottom-0 z-20 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-5 py-3 shadow-sm"

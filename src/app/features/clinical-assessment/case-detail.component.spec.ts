@@ -334,6 +334,17 @@ describe('CaseDetailComponent - visit dropdown', () => {
     expect(canAnnotate()).toBeTrue();
   });
 
+  it('status unknown (not opened from the list): the whole page is read-only', async () => {
+    const c = openCase();
+    c.statusKnown = false;
+    await open(c);
+    expect(canAnnotate()).toBeFalse();
+    expect(cmp().form().editable()).toBeFalse();
+    expect(bar().map((b) => b.textContent?.trim())).not.toContain('Submit');
+    expect(bar().map((b) => b.textContent?.trim())).not.toContain('Save draft');
+    expect(el().textContent).toContain('the status of this case is not known');
+  });
+
   it('a completed case: annotations are view-only', async () => {
     const c = openCase();
     c.status = 'completed';

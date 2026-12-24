@@ -552,6 +552,16 @@ describe('review lock and saved assessments', () => {
   };
   const other = { byDoctor: 'Dr X', mine: false, lockedUntil: '2026-11-28T18:20:00' };
 
+  it('knows the status from the list, else only that a submitted case is completed', () => {
+    expect(toCase(REAL, { status: 'PENDING_INITIAL' }).statusKnown).toBeTrue();
+    expect(toCase(REAL).statusKnown).toBeFalse();
+    expect(toCase(REAL, {}, [draft as never]).statusKnown).toBeFalse();
+    const done = { ...draft, draft: false, resultingStatus: 'COMPLETED' };
+    const c = toCase(REAL, {}, [done as never]);
+    expect(c.status).toBe('completed');
+    expect(c.statusKnown).toBeTrue();
+  });
+
   it('keeps who holds the lock', () => {
     expect(toCase(REAL, { inReview: other }).lock).toEqual(other);
     expect(toCase(REAL, {}).lock).toBeNull();

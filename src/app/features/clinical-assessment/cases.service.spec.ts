@@ -143,29 +143,26 @@ describe('CasesService.counts', () => {
         submittedAt: null,
         lastSavedAt: '2026-11-27T18:20:00',
       },
-      draftEditable: true,
     };
     interface Got {
       draft?: { notes: string };
-      draftEditable: boolean;
       listedOn: string;
       status: string;
     }
 
-    it('combines /beneficiary and /assessments (draft) and takes draftEditable from /beneficiary, with what the list handed over', () => {
+    it('combines /beneficiary and /assessments (draft) with what the list handed over', () => {
       let got: Got | undefined;
       service
         .get('54', { status: 'PENDING_INITIAL', listedOn: '2026-11-26T17:19:41' })
         .subscribe((c) => (got = c as unknown as Got));
       http
         .expectOne(`${base}/beneficiary`)
-        .flush({ success: true, message: 'Success', data: { ...detail, draftEditable: true } });
+        .flush({ success: true, message: 'Success', data: detail });
       const a = http.expectOne(`${base}/assessments`);
       expect(a.request.method).toBe('GET');
       a.flush({ success: true, message: 'Success', data: saved });
       expect(got).toEqual(
         jasmine.objectContaining({
-          draftEditable: true,
           listedOn: '2026-11-26T17:19:41',
           status: 'pending',
         }),
@@ -194,7 +191,7 @@ describe('CasesService.counts', () => {
       ass.flush({ success: true, message: 'ok', data: [] });
     });
 
-    it('the assessments call is silent; when it fails the page still opens, editable as the beneficiary call says', () => {
+    it('the assessments call is silent; when it fails the page still opens without a draft', () => {
       let got: Got | undefined;
       service
         .get('54', {
@@ -204,24 +201,11 @@ describe('CasesService.counts', () => {
         .subscribe((c) => (got = c as unknown as Got));
       http
         .expectOne(`${base}/beneficiary`)
-        .flush({ success: true, message: 'Success', data: { ...detail, draftEditable: true } });
+        .flush({ success: true, message: 'Success', data: detail });
       const a = http.expectOne(`${base}/assessments`);
       expect(a.request.headers.has('X-Skip-Error-Dialog')).toBeTrue();
       a.flush('', { status: 404, statusText: 'Not Found' });
-      expect(got).toEqual(jasmine.objectContaining({ draftEditable: true }));
       expect(got!.draft).toBeUndefined();
-    });
-
-    it('is read-only when the beneficiary response has no draftEditable', () => {
-      let got: Got | undefined;
-      service
-        .get('54', { status: 'PENDING_INITIAL' })
-        .subscribe((c) => (got = c as unknown as Got));
-      http
-        .expectOne(`${base}/beneficiary`)
-        .flush({ success: true, message: 'Success', data: detail });
-      http.expectOne(`${base}/assessments`).flush('', { status: 404, statusText: 'Not Found' });
-      expect(got!.draftEditable).toBeFalse();
     });
 
     it('fails when the beneficiary call fails', () => {
@@ -321,8 +305,8 @@ describe('CasesService.counts', () => {
       service.markInReview('54').subscribe((r) => (got = r));
       const req = http.expectOne(`${environment.apiBaseUrl}clinicalAssessment/case/54/review`);
       expect(req.request.method).toBe('POST');
-      req.flush({ success: true, message: 'Success', data: { draftEditable: true } });
-      expect(got).toEqual({ draftEditable: true });
+      req.flush({ success: true, message: 'Success', data: null });
+      expect(got).toBeNull();
     });
 
     it('fails when the server says success: false', () => {

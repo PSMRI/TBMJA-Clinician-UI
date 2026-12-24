@@ -30,11 +30,6 @@ export function unwrap<T>(res: ApiResponse<T>): T {
 }
 
 /** Whether the logged-in doctor may edit the assessment (returned by the review and draft calls). */
-export interface EditState {
-  draftEditable: boolean;
-}
-
-/** All HTTP for the Clinical Assessment module. Paths are placeholders until the real API is known. */
 @Injectable({ providedIn: 'root' })
 export class CasesService {
   private readonly http = inject(HttpClient);
@@ -60,24 +55,20 @@ export class CasesService {
 
   /**
    * Takes the review lock for the current doctor: POST clinicalAssessment/case/{caseID}/review.
-   * The response says whether the doctor may now edit (`draftEditable`).
    */
-  markInReview(caseID: string): Observable<EditState> {
+  markInReview(caseID: string): Observable<unknown> {
     return this.http
-      .post<ApiResponse<EditState | null>>(
+      .post<ApiResponse<unknown>>(
         `${environment.apiBaseUrl}clinicalAssessment/case/${encodeURIComponent(caseID)}/review`,
         {},
       )
-      .pipe(
-        map(unwrap),
-        map((d) => ({ draftEditable: d?.draftEditable ?? true })),
-      );
+      .pipe(map(unwrap));
   }
 
   /**
    * The beneficiary page's data, as a {@link Case}:
    *  - GET clinicalAssessment/case/{caseID}/beneficiary   summary, tests, vitals ...
-   *  - GET clinicalAssessment/case/{caseID}/assessments   the saved draft, past assessments, `draftEditable`
+   *  - GET clinicalAssessment/case/{caseID}/assessments   the saved draft, past assessments
    * `listing` is what the list card handed over on click (status, date listed, who holds the review
    * lock): neither call repeats it. The assessments call is best effort and silent - without it the
    * page opens with an empty form and the lock state from the list.
@@ -127,24 +118,20 @@ export class CasesService {
 
   /**
    * POST clinicalAssessment/case/{caseID}/assessment/draft with whatever is filled in so far (the Save draft button). Silent on failure - the form shows its own "draft not saved" note.
-   * The response repeats `draftEditable`; a 409 means the doctor no longer holds the review lock.
    */
   saveDraft(
     caseID: string,
     payload: AssessmentPayload,
     visitCode: number,
     marks: ImageMarks[] = [],
-  ): Observable<EditState> {
+  ): Observable<unknown> {
     return this.http
-      .post<ApiResponse<EditState | null>>(
+      .post<ApiResponse<unknown>>(
         `${this.assessmentUrl(caseID)}/draft`,
         toAssessmentBody(payload, visitCode, marks),
         { headers: { [SKIP_ERROR_DIALOG]: '1' } },
       )
-      .pipe(
-        map(unwrap),
-        map((d) => ({ draftEditable: d?.draftEditable ?? true })),
-      );
+      .pipe(map(unwrap));
   }
 
   /** Final submit: POST clinicalAssessment/case/{caseID}/assessment/submit. The server decides where the case goes. */

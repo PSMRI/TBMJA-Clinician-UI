@@ -82,7 +82,6 @@ export class CaseDetailComponent implements HasUnsavedChanges {
   protected readonly c = signal<Case | null>(null);
   protected readonly loadFailed = signal(false);
   protected readonly saving = signal(false);
-  protected readonly reviewing = signal(false);
 
   /** Every visit of the beneficiary, newest first. Kept from the first (unfiltered) load. */
   private readonly visits = signal<VisitOption[]>([]);
@@ -104,13 +103,6 @@ export class CaseDetailComponent implements HasUnsavedChanges {
   );
   /** A completed case shows its latest submitted assessment, read-only. */
   protected readonly submittedAssessment = computed(() => this.c()?.assessments.at(-1) ?? null);
-  /** Which message the assessment section shows: editable / needs-review / locked-other. */
-  protected readonly lockState = computed(() => {
-    const c = this.c();
-    if (!c || c.status !== 'pending') return null;
-    if (c.draftEditable) return 'editable' as const;
-    return c.lock && !c.lock.mine ? ('locked-other' as const) : ('needs-review' as const);
-  });
   /** State of the background draft save, shown in the page's action bar. */
   protected readonly draftStatus = signal<DraftStatus>({ state: 'idle' });
   protected readonly draftError = computed(() => {
@@ -177,19 +169,10 @@ export class CaseDetailComponent implements HasUnsavedChanges {
   );
   protected readonly showPhone = computed(() => !!this.c()?.phone && this.c()?.phone !== NO_PHONE);
 
-  /** Another doctor holds the review lock on this open case (then there is no entry button). */
+  /** Another doctor has this open case in review (shown as a header badge; editing stays open). */
   protected readonly lockedByOther = computed(() => {
     const c = this.c();
     return c && c.status === 'pending' && c.lock && !c.lock.mine ? c.lock : null;
-  });
-
-  /** Label of the entry button (PRD: Start Assessment / Continue Draft / Review New Evidence). */
-  protected readonly action = computed(() => {
-    const c = this.c();
-    if (!c || c.status === 'completed') return null;
-    if (c.hasDraft) return 'Continue Draft';
-    if (c.hasNewEvidence) return 'Review New Evidence';
-    return 'Start Assessment';
   });
 
   /** Set by the list card (router state) - the detail endpoint doesn't know status / date listed. */
@@ -252,13 +235,6 @@ export class CaseDetailComponent implements HasUnsavedChanges {
     return !!this.form()?.hasUnsavedChanges() || this.annotationsDirty();
   }
 
-  protected start(): void {
-    this.formOpen.set(true);
-    setTimeout(() =>
-      document.getElementById('assessment')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-    );
-  }
-
   protected closeForm(): void {
     this.discardMarks();
     this.formOpen.set(false);
@@ -283,21 +259,18 @@ export class CaseDetailComponent implements HasUnsavedChanges {
   protected saveDraft(payload: AssessmentPayload): void {
     const c = this.c();
     const visitCode = this.selectedVisitCode();
-    if (!c || visitCode === null || this.saving() || this.submittedOk || !c.draftEditable) return;
+    if (!c || visitCode === null || this.saving() || this.submittedOk) return;
     this.draftSub?.unsubscribe();
     this.draftStatus.set({ state: 'saving' });
     // One Save draft stores everything: the assessment and the marks that changed (in the same body).
     const sent = this.marksToSend();
     this.draftSub = this.service.saveDraft(c.id, payload, visitCode, sent).subscribe({
-      next: (res) => {
+      next: () => {
         this.markStored(sent);
         this.form()?.markSaved();
         this.draftStatus.set({ state: 'saved', at: new Date() });
-        if (!res.draftEditable) this.setEditable(false); // the backend says this doctor can no longer edit
       },
       error: (err: unknown) => {
-        // 409: the review lock is no longer this doctor's (expired, or taken by someone else).
-        if (err instanceof HttpErrorResponse && err.status === 409) this.setEditable(false);
         this.draftStatus.set({ state: 'error', message: this.errorText(err) });
       },
     });
@@ -326,7 +299,7 @@ export class CaseDetailComponent implements HasUnsavedChanges {
 
   /** The page's Submit button: the form validates itself; when it is invalid, show it. */
   protected onSubmit(): void {
-    if (this.form()?.submit() === false && this.c()?.draftEditable) {
+    if (this.form()?.submit() === false) {
       this.formOpen.set(true);
       setTimeout(() =>
         document
@@ -334,43 +307,6 @@ export class CaseDetailComponent implements HasUnsavedChanges {
           ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
       );
     }
-  }
-
-  /** Flips the page between editable and read-only (buttons and fields follow). */
-  private setEditable(editable: boolean): void {
-    this.c.update((c) => (c ? { ...c, draftEditable: editable } : c));
-  }
-
-  /** "Review": take the review lock so this doctor may edit; the response says whether editing is now allowed. */
-  protected takeReview(): void {
-    const c = this.c();
-    if (!c || this.reviewing()) return;
-    this.reviewing.set(true);
-    this.service.markInReview(c.id).subscribe({
-      next: () => {
-        this.reviewing.set(false);
-        toast.success('Marked as in review');
-        // The beneficiary call's `draftEditable` decides what the doctor may edit: ask it again.
-        this.service.get(this.id(), this.listing, this.pickedVisit()).subscribe({
-          next: (fresh) =>
-            this.c.update((cur) =>
-              cur
-                ? {
-                    ...cur,
-                    draftEditable: fresh.draftEditable,
-                    lock: {
-                      byDoctor: this.auth.user()?.fullName ?? null,
-                      mine: true,
-                      lockedUntil: cur.lock?.lockedUntil ?? null,
-                    },
-                  }
-                : cur,
-            ),
-          error: () => undefined, // the page keeps its state; the popup already explains
-        });
-      },
-      error: () => this.reviewing.set(false), // e.g. 409 "already in review by Dr X": the popup says so
-    });
   }
 
   private errorText(err: unknown): string {

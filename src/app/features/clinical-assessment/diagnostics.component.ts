@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -46,17 +45,33 @@ const orderedLabel = (iso: string): string => {
       });
 };
 
+/** Dropdown order by type: Chest X-ray, then NAAT (MTB), then anything else. */
+const ORDER_RANK: Record<string, number> = { XRAY_CHEST: 0, MTB: 1 };
+const orderRank = (type: string): number => ORDER_RANK[type] ?? 2;
+
+/** Dropdown names; other types keep their usual label. Document tags are not affected. */
+const OPTION_LABELS: Record<string, string> = {
+  XRAY_CHEST: 'Chest X-ray Result',
+  MTB: 'Naat Test Result',
+};
+
+/** Document tag names; other document types use the order tags' wording. */
+const DOCUMENT_LABELS: Record<string, string> = {
+  XRAY_CHEST: 'View Chest X-ray DICOM Image',
+  CAD: 'View Chest X-ray AI Report',
+};
+
 /** PRD section B. Test results are strictly read-only here. */
 @Component({
   selector: 'app-diagnostics',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, DicomViewerComponent, ZardButtonComponent, ZardSelectImports],
+  imports: [DicomViewerComponent, ZardButtonComponent, ZardSelectImports],
   template: `
     <div class="grid gap-6">
       @if (orders().length) {
         <div>
           @if (orders().length > 1) {
-            <p class="mt-2 text-xs text-muted-foreground">Results</p>
+            <p class="mt-2 text-xs text-muted-foreground">Chest X-ray and Naat Test Results</p>
             <z-select
               class="mt-1 w-full sm:w-96"
               aria-label="Investigation order"
@@ -72,22 +87,8 @@ const orderedLabel = (iso: string): string => {
           @if (order(); as o) {
             <dl class="mt-3 grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
               <div>
-                <dt class="text-xs text-muted-foreground">Order</dt>
-                <dd>{{ o.label }}</dd>
-              </div>
-              <div>
                 <dt class="text-xs text-muted-foreground">Status</dt>
                 <dd>{{ o.status }}</dd>
-              </div>
-              @if (o.provider) {
-                <div>
-                  <dt class="text-xs text-muted-foreground">Provider</dt>
-                  <dd>{{ o.provider }}</dd>
-                </div>
-              }
-              <div>
-                <dt class="text-xs text-muted-foreground">Ordered on</dt>
-                <dd>{{ o.orderedOn | date: 'dd MMM yyyy, h:mm a' }}</dd>
               </div>
               @if (o.results[0]?.resultSummary) {
                 <div>
@@ -250,10 +251,14 @@ export class DiagnosticsComponent {
   readonly annotationsChange = output<DocumentAnnotations>();
   protected readonly d = computed(() => this.c().diagnostics);
 
-  /** The device orders for the dropdown, newest first by `orderedOn` (the first one is the default). */
+  /** The dropdown's orders: by type, then newest first (the first one is the default). */
   protected readonly orders = computed<OrderRow[]>(() =>
     [...(this.c().deviceOrders ?? [])]
-      .sort((a, b) => (b.orderedOn ?? '').localeCompare(a.orderedOn ?? ''))
+      .sort(
+        (a, b) =>
+          orderRank(a.orderType) - orderRank(b.orderType) ||
+          (b.orderedOn ?? '').localeCompare(a.orderedOn ?? ''),
+      )
       .map((o) => {
         const label = orderTypeLabel(o.orderType);
         return {
@@ -261,7 +266,7 @@ export class DiagnosticsComponent {
           results: o.results ?? [],
           documents: o.documents ?? [],
           label,
-          option: `${label} · ${orderedLabel(o.orderedOn)}`,
+          option: `${OPTION_LABELS[o.orderType] ?? label} · ${orderedLabel(o.orderedOn)}`,
           xrayState: humanize(o.results?.[0]?.xrayState),
           naatState: humanize(o.results?.[0]?.naatState),
         };
@@ -273,8 +278,8 @@ export class DiagnosticsComponent {
     const all = this.orders();
     return all.find((o) => o.orderID === this.pickedOrder()) ?? all[0] ?? null;
   });
-  /** Document tags use the same wording as the order tags ("Chest X-ray", "MTB Report" ...). */
-  protected readonly docLabel = orderTypeLabel;
+  protected readonly docLabel = (type: string): string =>
+    DOCUMENT_LABELS[type] ?? orderTypeLabel(type);
 
   private readonly service = inject(CasesService);
   protected readonly pickedDocument = signal<number | null>(null);

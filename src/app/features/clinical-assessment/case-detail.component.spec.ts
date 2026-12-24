@@ -60,7 +60,6 @@ const openCase = (): Case =>
       { visitCode: 20, visitDate: '2026-11-29T11:00:00' },
       { visitCode: 10, visitDate: '2026-10-01T09:00:00' },
     ],
-    draftEditable: true,
     lock: { byDoctor: 'Dr X', mine: true, lockedUntil: null },
   });
 
@@ -91,7 +90,7 @@ describe('CaseDetailComponent - visit dropdown', () => {
             saveDraft: (...a: unknown[]) => {
               calls.push('draft');
               sent['draft'] = a;
-              return of({ draftEditable: true });
+              return of({});
             },
             submitAssessment: (...a: unknown[]) => {
               calls.push('submit');
@@ -305,47 +304,39 @@ describe('CaseDetailComponent - visit dropdown', () => {
     expect(calls).toEqual([]);
   });
 
-  it('in review by another doctor: shows "In review by <doctor> · until <date>" instead of the entry button', async () => {
+  it('in review by another doctor: shows the badge but editing stays open', async () => {
     const c = openCase();
-    c.draftEditable = false;
-    c.hasDraft = true;
     c.lock = { byDoctor: 'Dr Y', mine: false, lockedUntil: '2026-12-02T16:51:43' };
     await open(c);
     const header = el().querySelector('.ml-auto')!;
     expect(header.textContent).toContain('In review by Dr Y');
     expect(header.textContent).toContain('until 02 Dec, 4:51 PM');
-    expect(header.textContent).not.toContain('Continue Draft');
-    expect(header.textContent).not.toContain('Start Assessment');
+    press('Save draft');
+    expect(calls).toEqual(['draft']);
   });
 
-  it('in review by me or by nobody: the entry button stays', async () => {
+  it('has no entry button and no "Review" prompt, whoever holds the review', async () => {
     const c = openCase();
     c.hasDraft = true;
-    await open(c); // lock.mine = true in this fixture
-    expect(el().textContent).toContain('Continue Draft');
-    expect(el().textContent).not.toContain('In review by');
+    c.lock = null;
+    await open(c);
+    const names = labels(el());
+    for (const name of ['Continue Draft', 'Start Assessment', 'Review'])
+      expect(names).not.toContain(name);
+    expect(el().textContent).not.toContain('in review');
   });
 
   const canAnnotate = () =>
     fixture.debugElement.query(By.directive(DiagnosticsComponent)).componentInstance.canAnnotate();
 
-  it('editable (draftEditable true): the images can be annotated', async () => {
+  it('an open case: the images can be annotated', async () => {
     await open(openCase());
     expect(canAnnotate()).toBeTrue();
-  });
-
-  it('not editable (draftEditable false): annotations are view-only, like the form', async () => {
-    const c = openCase();
-    c.draftEditable = false;
-    await open(c);
-    expect(canAnnotate()).toBeFalse();
-    expect(el().textContent).toContain('Mark this beneficiary as in review to save or submit.');
   });
 
   it('a completed case: annotations are view-only', async () => {
     const c = openCase();
     c.status = 'completed';
-    c.draftEditable = true; // even if the server said so
     await open(c);
     expect(canAnnotate()).toBeFalse();
   });
@@ -368,7 +359,6 @@ describe('CaseDetailComponent - visit dropdown', () => {
   it('a completed case has no page-level buttons', async () => {
     const c = openCase();
     c.status = 'completed';
-    c.draftEditable = false;
     await open(c);
     expect(bar().map((b) => b.textContent?.trim())).not.toContain('Submit');
   });
@@ -377,7 +367,6 @@ describe('CaseDetailComponent - visit dropdown', () => {
     const c = openCase();
     c.status = 'completed';
     c.pendingType = undefined;
-    c.draftEditable = false;
     await open(c);
     expect(forms().length).toBe(1);
     expect((forms()[0].querySelector('#notes') as HTMLTextAreaElement).value).toBe(

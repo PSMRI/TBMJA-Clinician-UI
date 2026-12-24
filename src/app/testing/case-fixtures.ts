@@ -48,7 +48,6 @@ export function buildCase(over: Partial<Case> = {}): Case {
     visitCode: null,
     visits: [],
     deviceOrders: [],
-    draftEditable: false,
     lock: null,
     ...over,
   };

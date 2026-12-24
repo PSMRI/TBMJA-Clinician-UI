@@ -23,7 +23,7 @@ export interface ListingContext {
   status?: string;
   listedOn?: string;
   hasNewEvidence?: boolean;
-  /** Who has the case in review (the list card's `inReview`); tells whether the doctor may edit. */
+  /** Who has the case in review (the list card's `inReview`). */
   inReview?: CaseLock | null;
 }
 
@@ -485,8 +485,6 @@ export function toCase(
     }));
   const lock = listing.inReview ?? null;
   const visits = buildVisits(d);
-  // The beneficiary call's `draftEditable` is the only rule (missing = read-only).
-  const draftEditable = d.draftEditable === true;
 
   return {
     id: String(d.caseID),
@@ -531,7 +529,6 @@ export function toCase(
     visits,
     deviceOrders: d.deviceOrders,
     draft,
-    draftEditable,
     lock,
   };
 }

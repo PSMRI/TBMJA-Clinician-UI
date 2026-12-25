@@ -27,7 +27,7 @@ interface Chip {
     <article class="rounded-lg border bg-card shadow-sm transition-shadow hover:shadow-md">
       <a
         [routerLink]="[basePath(), item().id]"
-        [state]="{ listing: listing(), listQuery: listQuery() }"
+        [state]="{ listQuery: listQuery() }"
         class="block rounded-lg p-4 focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
       >
         <div class="flex flex-wrap items-start justify-between gap-2">
@@ -151,14 +151,6 @@ export class CaseCardComponent {
   protected readonly canMarkInReview = computed(
     () => this.item().status.startsWith('PENDING') && !this.item().inReview,
   );
-
-  /** What the detail endpoint doesn't repeat; survives a page refresh (it lives in history.state). */
-  protected readonly listing = computed(() => ({
-    status: this.item().status,
-    listedOn: this.item().listedOn,
-    hasNewEvidence: this.item().hasNewEvidence,
-    inReview: this.item().inReview,
-  }));
 
   protected readonly ageGender = computed(() => {
     const { age, gender } = this.item();

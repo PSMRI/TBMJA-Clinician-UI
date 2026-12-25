@@ -43,7 +43,7 @@ const SORT_TO_API: Record<Sort, ApiCaseSort> = {
  * Clinical Assessment line listing (PRD):
  *  tabs Pending / Completed; Pending split into Initial / Re-review;
  *  sort: Date listed oldest first | newest first | Name A-Z;
- *  defaults: Pending -> oldest first, Completed -> newest first.
+ *  default: newest first on every tab.
  *
  * Filtering, sorting, search and paging are done by the server (POST clinicalAssessment/list);
  * the tab numbers come from GET clinicalAssessment/counts. Tab / sub-tab / sort / page / search
@@ -89,7 +89,7 @@ export class CaseListComponent {
   protected readonly activeSort = computed<Sort>(() => {
     const s = this.sort();
     if (s === 'oldest' || s === 'newest' || s === 'name') return s;
-    return this.activeTab() === 'completed' ? 'newest' : 'oldest';
+    return 'newest';
   });
   /** 1-based, as shown to the user. */
   protected readonly activePage = computed(() => Math.max(1, Math.floor(Number(this.page())) || 1));

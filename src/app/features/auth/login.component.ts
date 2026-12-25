@@ -9,9 +9,10 @@ import {
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideEye, lucideEyeOff, lucideLock, lucideUser } from '@ng-icons/lucide';
+import { RETURN_URL } from '../../core/auth/return-url';
 import { apiErrorMessage, apiErrorTitle } from '../../core/error/api-error';
 import { AuthService } from '../../core/services/auth.service';
 import { ConfirmationService } from '../../core/services/confirmation.service';
@@ -31,6 +32,7 @@ export class LoginComponent {
   private readonly fb = inject(FormBuilder).nonNullable;
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly confirmation = inject(ConfirmationService);
 
   private readonly userNameInput =
@@ -66,7 +68,8 @@ export class LoginComponent {
       next: (out) => {
         this.submitting.set(false);
         if (out.kind === 'ok') {
-          this.router.navigate(['/home']);
+          const returnUrl = this.route.snapshot.queryParamMap.get(RETURN_URL);
+          this.router.navigateByUrl(returnUrl || '/home');
         } else if (out.kind === 'already-logged-in' && !doLogout) {
           this.confirmation
             .confirm('Already signed in', out.message, {

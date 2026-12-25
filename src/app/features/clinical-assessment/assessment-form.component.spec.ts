@@ -17,13 +17,6 @@ describe('AssessmentFormComponent (PRD rules)', () => {
     });
     fixture = TestBed.createComponent(AssessmentFormComponent);
     fixture.componentRef.setInput('case', c);
-    fixture.componentRef.setInput('specialist', {
-      userId: 1,
-      userName: 'd',
-      fullName: 'Dr X',
-      specialistType: 'Chest Physician',
-      mappedLocation: 'L',
-    });
     fixture.detectChanges();
     cmp = fixture.componentInstance;
   };
@@ -104,6 +97,7 @@ describe('AssessmentFormComponent (PRD rules)', () => {
       draft,
       lastSavedAt,
       specialistName: 'Dr Y',
+      specialisation: null,
       payload: payload(notes),
       record: null,
     });
@@ -136,21 +130,64 @@ describe('AssessmentFormComponent (PRD rules)', () => {
     });
   });
 
-  it('beneficiaries without a CXR are treated as quality adequate = No (only remarks, not auto-filled)', () => {
+  it('beneficiaries without a CXR still let the doctor choose the CXR quality', () => {
     setup(withoutCxr());
-    expect(f().controls.cxrQualityAdequate.disabled).toBeTrue();
-    expect(f().controls.interpretation.disabled).toBeTrue();
-    expect(f().controls.notes.disabled).toBeTrue();
+    expect(f().controls.cxrQualityAdequate.enabled).toBeTrue();
+    expect(f().controls.cxrQualityAdequate.value).toBeTrue();
+    expect(f().controls.interpretation.enabled).toBeTrue();
+    expect(f().controls.notes.enabled).toBeTrue();
+    expect(f().controls.outcome.enabled).toBeTrue();
+    expect(fixture.nativeElement.textContent).not.toContain('CXR not available');
+    f().controls.cxrQualityAdequate.setValue(false);
     expect(f().controls.outcome.disabled).toBeTrue();
-    expect(f().controls.remarks.value).toBe('');
-    expect(f().valid).toBeTrue();
-    expect(fixture.nativeElement.textContent).toContain('CXR not available');
-    const spy = spyOn(cmp.submitted, 'emit');
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (cmp as any).submit();
-    expect(spy).toHaveBeenCalledWith(
-      jasmine.objectContaining({ cxrQualityAdequate: false, remarks: '' }),
-    );
+  });
+
+  describe('clinical specialist fields', () => {
+    const saved = (specialisation: string | null, draft: boolean) => ({
+      ...withCxr(),
+      assessmentVersions: [
+        {
+          id: '1',
+          draft,
+          lastSavedAt: '2026-11-20T10:00:00',
+          specialistName: 'Dr. A',
+          specialisation,
+          payload: {
+            assessmentDate: '2026-11-20',
+            cxrQualityAdequate: true,
+            interpretationOptions: [],
+            interpretationText: '',
+            notes: '',
+            outcome: null,
+            advice: [],
+            otherInvestigationDetails: '',
+            remarks: '',
+          },
+          record: null,
+        },
+      ],
+    });
+    const show = (specialisation: string | null, draft = false) => {
+      setup({ ...saved(specialisation, draft), draft: undefined });
+      return fixture.nativeElement.textContent as string;
+    };
+
+    it('show when the assessment has a specialisation, submitted or draft', () => {
+      const text = show('Chest Physician');
+      expect(text).toContain('Dr. A');
+      expect(text).toContain('Chest Physician');
+      TestBed.resetTestingModule();
+      expect(show('Chest Physician', true)).toContain('Specialist type');
+    });
+
+    it('are hidden when the assessment has no specialisation', () => {
+      expect(show(null)).not.toContain('Clinical specialist');
+    });
+
+    it('are hidden on a new assessment', () => {
+      setup(withCxr());
+      expect(fixture.nativeElement.textContent).not.toContain('Specialist type');
+    });
   });
 
   it('assessment date: not in the future and not before the latest evidence date', () => {
@@ -317,13 +354,6 @@ describe('AssessmentFormComponent (PRD rules)', () => {
       });
       fixture = TestBed.createComponent(AssessmentFormComponent);
       fixture.componentRef.setInput('case', c);
-      fixture.componentRef.setInput('specialist', {
-        userId: 1,
-        userName: 'd',
-        fullName: 'Dr X',
-        specialistType: 'Chest Physician',
-        mappedLocation: 'L',
-      });
       fixture.componentRef.setInput('editable', false);
       fixture.detectChanges();
       cmp = fixture.componentInstance;
@@ -355,13 +385,6 @@ describe('AssessmentFormComponent (PRD rules)', () => {
       });
       fixture = TestBed.createComponent(AssessmentFormComponent);
       fixture.componentRef.setInput('case', withCxr());
-      fixture.componentRef.setInput('specialist', {
-        userId: 1,
-        userName: 'd',
-        fullName: 'Dr X',
-        specialistType: 'Chest Physician',
-        mappedLocation: 'L',
-      });
       fixture.componentRef.setInput('prefill', { ...visit, ...over });
       fixture.componentRef.setInput('editable', false);
       fixture.detectChanges();

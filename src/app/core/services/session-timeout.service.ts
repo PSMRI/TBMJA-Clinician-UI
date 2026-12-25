@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, of } from 'rxjs';
 import { environment } from '../../../environments/environment';
+import { loginUrlTree } from '../auth/return-url';
 import { AuthService } from './auth.service';
 import { ConfirmationService } from './confirmation.service';
 import { SKIP_ERROR_DIALOG } from '../http/api-url';
@@ -46,7 +47,9 @@ export class SessionTimeoutService {
     this.stop();
     this.confirmation.closeAll();
     this.auth.clearSession();
-    this.router.navigate(['/login']).then(() => {
+    // The page being left, or the one still being opened (the session check can fail mid-navigation).
+    const page = this.router.getCurrentNavigation()?.extractedUrl.toString() ?? this.router.url;
+    this.router.navigateByUrl(loginUrlTree(this.router, page)).then(() => {
       this.confirmation.alert(message, 'error', 'Session expired').subscribe(() => {
         this.expiring = false;
       });

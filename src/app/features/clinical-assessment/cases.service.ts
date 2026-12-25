@@ -1,12 +1,13 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable, catchError, map, of, switchMap } from 'rxjs';
+import { Observable, catchError, forkJoin, map, of, switchMap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ApiResponse } from '../../core/models/api.model';
 import {
   ApiAssessmentDraft,
   ApiAssessmentsResponse,
   ApiBeneficiaryDetail,
+  ApiCase,
   ApiDocumentLink,
   AssessmentPayload,
   Case,
@@ -16,7 +17,7 @@ import {
   ImageMarks,
 } from '../../core/models/case.model';
 import { AssessmentResult, toAssessmentBody } from './assessment-api.mapper';
-import { ListingContext, toCase } from './beneficiary-detail.mapper';
+import { toCase, toCaseContext } from './beneficiary-detail.mapper';
 import { SKIP_ERROR_DIALOG } from '../../core/http/api-url';
 
 /**
@@ -67,13 +68,12 @@ export class CasesService {
 
   /**
    * The beneficiary page's data, as a {@link Case}:
+   *  - GET clinicalAssessment/case/{caseID}               status, date listed, new evidence, in review
    *  - GET clinicalAssessment/case/{caseID}/beneficiary   summary, tests, vitals ...
    *  - GET clinicalAssessment/case/{caseID}/assessments   the saved draft, past assessments
-   * `listing` is what the list card handed over on click (status, date listed, who holds the review
-   * lock): neither call repeats it. The assessments call is best effort and silent - without it the
-   * page opens with an empty form and the lock state from the list.
+   * The assessments call is best effort and silent - without it the page opens with an empty form.
    */
-  get(caseID: string, listing: ListingContext = {}, visitCode?: number | null): Observable<Case> {
+  get(caseID: string, visitCode?: number | null): Observable<Case> {
     const base = `${environment.apiBaseUrl}clinicalAssessment/case/${encodeURIComponent(caseID)}`;
     // The beneficiary call carries a visitCode only once the doctor picked a visit; without one the
     // API answers for the latest visit.
@@ -82,9 +82,12 @@ export class CasesService {
         params: visitCode == null ? {} : { visitCode },
       })
       .pipe(map(unwrap));
+    const context$ = this.http
+      .get<ApiResponse<ApiCase>>(base)
+      .pipe(map(unwrap), map(toCaseContext));
     // The assessments call always carries a visitCode: the picked one, else the one the beneficiary
     // call just answered with, so it waits for that response.
-    return beneficiary$.pipe(
+    const records$ = beneficiary$.pipe(
       switchMap((d) => {
         const code = visitCode ?? d.visitCode ?? null;
         return this.http
@@ -96,9 +99,12 @@ export class CasesService {
             map(unwrap),
             map((r) => r ?? null),
             catchError(() => of(null)),
-            map((saved) => toCase(d, listing, saved)),
+            map((saved) => ({ d, saved })),
           );
       }),
+    );
+    return forkJoin([context$, records$]).pipe(
+      map(([context, { d, saved }]) => toCase(d, context, saved)),
     );
   }
 
@@ -117,7 +123,7 @@ export class CasesService {
   }
 
   /**
-   * POST clinicalAssessment/case/{caseID}/assessment/draft with whatever is filled in so far (the Save draft button). Silent on failure - the form shows its own "draft not saved" note.
+   * POST clinicalAssessment/case/{caseID}/assessment/draft with whatever is filled in so far (the Save draft button). A failure shows the server's message in the error popup.
    */
   saveDraft(
     caseID: string,
@@ -129,7 +135,6 @@ export class CasesService {
       .post<ApiResponse<unknown>>(
         `${this.assessmentUrl(caseID)}/draft`,
         toAssessmentBody(payload, visitCode, marks),
-        { headers: { [SKIP_ERROR_DIALOG]: '1' } },
       )
       .pipe(map(unwrap));
   }

@@ -29,7 +29,6 @@ import {
   OUTCOME_LABELS,
   Outcome,
 } from '../../core/models/case.model';
-import { ClinicalSpecialist } from '../../core/models/user.model';
 import { ZardCheckboxComponent } from 'Common-UI/v2/ui/checkbox';
 import { ZardFormImports } from 'Common-UI/v2/ui/form';
 import { ZardInputDirective } from 'Common-UI/v2/ui/input';
@@ -38,11 +37,6 @@ import { ZardRadioGroupComponent } from 'Common-UI/v2/ui/radio-group';
 import { ZardSelectImports } from 'Common-UI/v2/ui/select';
 import { ConfirmationService } from '../../core/services/confirmation.service';
 import { AssistedTextareaComponent } from '../../shared/components/assisted-textarea.component';
-
-/**
- * A case without a CXR is treated as "Is the quality of CXR adequate? No": only Remarks can be
- * entered (nothing is filled in for the doctor), and on submit the case moves to Pending > Re-review.
- */
 
 const savedLabel = (iso: string): string => {
   const d = new Date(iso);
@@ -90,7 +84,6 @@ const REMARKS_PATTERN = /^[A-Za-z0-9 .,\-/()\n]*$/;
 })
 export class AssessmentFormComponent implements OnInit {
   readonly case = input.required<Case>();
-  readonly specialist = input.required<ClinicalSpecialist>();
   readonly saving = input(false);
   /** False only for viewing a completed case: the whole form is then read-only. */
   readonly editable = input(true);
@@ -143,12 +136,14 @@ export class AssessmentFormComponent implements OnInit {
   protected readonly versions = computed(() => this.case().assessmentVersions ?? []);
   /** The assessment the form shows: the newest one until the doctor picks another. */
   readonly version = signal<AssessmentVersion | null>(null);
-  /** A submitted assessment shows who submitted it; otherwise the logged-in specialist. */
-  protected readonly header = computed(() => {
-    const r = this.version()?.record;
-    if (r) return { name: r.specialistName || 'NA', type: r.specialisation || 'NA' };
-    const s = this.specialist();
-    return { name: s.fullName, type: s.specialistType };
+  /**
+   * The shown assessment's specialist, only when the API sent its specialisation; null hides both
+   * fields.
+   */
+  protected readonly specialist = computed(() => {
+    const v = this.version();
+    if (!v?.specialisation) return null;
+    return { name: v.specialistName || 'NA', type: v.specialisation };
   });
   protected readonly versionOptions = computed(() =>
     this.versions().map((v) => ({
@@ -170,10 +165,7 @@ export class AssessmentFormComponent implements OnInit {
     );
   });
 
-  protected readonly qualityInadequate = computed(
-    () => !this.case().cxrAvailable || this.qualityValue() === false,
-  );
-  protected readonly cxrMissing = computed(() => !this.case().cxrAvailable);
+  protected readonly qualityInadequate = computed(() => this.qualityValue() === false);
 
   private qualityValue = toSignal(this.form.controls.cxrQualityAdequate.valueChanges, {
     initialValue: true as boolean | null,
@@ -356,13 +348,11 @@ export class AssessmentFormComponent implements OnInit {
       return;
     }
     const f = this.form.controls;
-    const hasCxr = this.case().cxrAvailable;
-    const qualityOk = hasCxr && f.cxrQualityAdequate.value !== false;
-    const canAssess = qualityOk;
+    const canAssess = f.cxrQualityAdequate.value !== false;
     const inconclusive = canAssess && f.outcome.value === 'inconclusive';
 
-    this.toggleEnabled(f.cxrQualityAdequate, hasCxr);
-    this.toggleEnabled(f.interpretation, qualityOk);
+    this.toggleEnabled(f.cxrQualityAdequate, true);
+    this.toggleEnabled(f.interpretation, canAssess);
     this.toggleEnabled(f.notes, canAssess);
     this.toggleEnabled(f.outcome, canAssess);
     this.toggleEnabled(f.advice, inconclusive);
@@ -380,12 +370,7 @@ export class AssessmentFormComponent implements OnInit {
     const interp = f.interpretation;
     return {
       assessmentDate: f.assessmentDate.value,
-      // No CXR counts as "quality adequate: No".
-      cxrQualityAdequate: !this.case().cxrAvailable
-        ? false
-        : f.cxrQualityAdequate.enabled
-          ? f.cxrQualityAdequate.value
-          : null,
+      cxrQualityAdequate: f.cxrQualityAdequate.enabled ? f.cxrQualityAdequate.value : null,
       interpretationOptions: interp.enabled ? interp.controls.options.value : [],
       interpretationText: interp.enabled ? interp.controls.text.value.trim() : '',
       notes: f.notes.enabled ? f.notes.value.trim() : '',

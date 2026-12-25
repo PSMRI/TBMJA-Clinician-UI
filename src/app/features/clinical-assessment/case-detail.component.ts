@@ -32,7 +32,6 @@ import { AssessmentFormComponent } from './assessment-form.component';
 import { describeResult, isCompleted, latestXrayExternalOrderId } from './assessment-api.mapper';
 import { DraftStatus } from './draft-status';
 import { annotationsFingerprint } from './document-format';
-import { ListingContext } from './beneficiary-detail.mapper';
 import { CasesService } from './cases.service';
 import { SECTIONS, Section, sectionOf } from './sections';
 import { ClinicalSummaryComponent } from './clinical-summary.component';
@@ -175,10 +174,6 @@ export class CaseDetailComponent implements HasUnsavedChanges {
     return c && c.status === 'pending' && c.lock && !c.lock.mine ? c.lock : null;
   });
 
-  /** Set by the list card (router state) - the detail endpoint doesn't know status / date listed. */
-  private readonly listing: ListingContext =
-    ((history.state ?? {}) as { listing?: ListingContext }).listing ?? {};
-
   /** The list's filters at the time of the click (tab, sort, search, page, size); "Back" restores them. */
   protected readonly listQuery: Record<string, string> =
     ((history.state ?? {}) as { listQuery?: Record<string, string> }).listQuery ?? {};
@@ -212,7 +207,7 @@ export class CaseDetailComponent implements HasUnsavedChanges {
   /** `visitCode` null = the first load / retry: no visitCode is sent. */
   private fetch(visitCode: number | null): void {
     this.switchingVisit.set(visitCode !== null);
-    this.service.get(this.id(), this.listing, visitCode).subscribe({
+    this.service.get(this.id(), visitCode).subscribe({
       next: (c) => {
         // A visit-filtered answer may list only that visit; the dropdown keeps the full list.
         if (visitCode === null) this.visits.set(c.visits);

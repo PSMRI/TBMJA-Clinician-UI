@@ -91,12 +91,12 @@ describe('CaseListComponent (server-driven)', () => {
     total: 57,
   };
 
-  it('asks the server for the default view: pending / initial / oldest first / page 1', () => {
+  it('asks the server for the default view: pending / initial / newest first / page 1', () => {
     const { requests } = setup(page);
     expect(requests[0]).toEqual({
       tab: 'PENDING',
       type: 'INITIAL',
-      sort: 'DATE_LISTED_OLDEST',
+      sort: 'DATE_LISTED_NEWEST',
       vanID: null,
       aiInvalidCxr: false,
       search: null,

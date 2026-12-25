@@ -42,6 +42,7 @@ const versionsOf = (...records: AssessmentRecord[]): Case['assessmentVersions'] 
       draft: false,
       lastSavedAt: r.submittedAt,
       specialistName: r.specialistName,
+      specialisation: r.specialisation,
       payload: r,
       record: r,
     }))
@@ -83,7 +84,7 @@ describe('CaseDetailComponent - visit dropdown', () => {
         {
           provide: CasesService,
           useValue: {
-            get: (_id: string, _l: unknown, v?: number | null) => {
+            get: (_id: string, v?: number | null) => {
               asked.push(v ?? null);
               return of({ ...c, visitCode: v ?? c.visitCode });
             },
@@ -332,17 +333,6 @@ describe('CaseDetailComponent - visit dropdown', () => {
   it('an open case: the images can be annotated', async () => {
     await open(openCase());
     expect(canAnnotate()).toBeTrue();
-  });
-
-  it('status unknown (not opened from the list): the whole page is read-only', async () => {
-    const c = openCase();
-    c.statusKnown = false;
-    await open(c);
-    expect(canAnnotate()).toBeFalse();
-    expect(cmp().form().editable()).toBeFalse();
-    expect(bar().map((b) => b.textContent?.trim())).not.toContain('Submit');
-    expect(bar().map((b) => b.textContent?.trim())).not.toContain('Save draft');
-    expect(el().textContent).toContain('the status of this case is not known');
   });
 
   it('a completed case: annotations are view-only', async () => {

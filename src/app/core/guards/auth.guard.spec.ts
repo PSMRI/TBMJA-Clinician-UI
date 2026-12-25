@@ -25,6 +25,14 @@ describe('authGuard', () => {
     expect(validateSession).not.toHaveBeenCalled();
   });
 
+  it('remembers the page asked for, to open it after login', () => {
+    run({ token: null });
+    const result = TestBed.runInInjectionContext(() =>
+      authGuard({} as never, { url: '/clinical-assessment/54?tab=completed' } as never),
+    );
+    expect(path(result)).toBe('/login?returnUrl=%2Fclinical-assessment%2F54%3Ftab%3Dcompleted');
+  });
+
   it('allows navigation when the server confirms the session', (done) => {
     (
       run({ token: 't', validateSession: () => of('valid' as const) }) as Observable<unknown>

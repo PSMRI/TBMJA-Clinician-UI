@@ -759,6 +759,8 @@ export interface AssessmentVersion {
   /** `lastSavedAt`, else the submit time / assessment date when the API left it out. */
   lastSavedAt: string;
   specialistName: string;
+  /** null when the API doesn't send it. */
+  specialisation: string | null;
   payload: AssessmentPayload;
   /** The submitted assessment's details (who / when); null for a draft. */
   record: AssessmentRecord | null;
@@ -793,8 +795,6 @@ export interface Case extends Omit<
   profile?: ApiProfile;
   /** Who has the case in review, if anyone. */
   lock: CaseLock | null;
-  /** False when nothing says whether the case is still open: the page is then read-only. */
-  statusKnown: boolean;
   summary: ClinicalSummary;
   diagnostics: Diagnostics;
   /** Submitted visits, oldest first. */

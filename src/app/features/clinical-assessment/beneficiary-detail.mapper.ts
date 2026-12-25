@@ -4,6 +4,7 @@ import {
   ApiAssessmentDraft,
   ApiAssessmentsResponse,
   ApiBeneficiaryDetail,
+  ApiCase,
   ApiGeneralExamination,
   ApiScreening,
   Case,
@@ -17,14 +18,29 @@ import {
   VisitOption,
 } from '../../core/models/case.model';
 
-/** What the list already knew about this case; the detail endpoint doesn't repeat it. */
-export interface ListingContext {
+/** The case's own state (GET case/{caseID}); the beneficiary response doesn't carry it. */
+export interface CaseContext {
   /** Raw API status, e.g. PENDING_INITIAL | PENDING_RE_REVIEW | COMPLETED. */
   status?: string;
   listedOn?: string;
   hasNewEvidence?: boolean;
-  /** Who has the case in review (the list card's `inReview`). */
+  /** Who has the case in review. */
   inReview?: CaseLock | null;
+}
+
+export function toCaseContext(c: ApiCase): CaseContext {
+  return {
+    status: c.status,
+    listedOn: c.dateListed,
+    hasNewEvidence: c.newEvidence,
+    inReview: c.inReview?.inReview
+      ? {
+          byDoctor: c.inReview.byDoctor,
+          mine: c.inReview.mine,
+          lockedUntil: c.inReview.lockedUntil,
+        }
+      : null,
+  };
 }
 
 /** Screening flag -> label shown under "TB symptoms" (PRD: only answers of "Yes" are listed). */
@@ -100,16 +116,34 @@ export const orderTypeLabel = (type: string): string => ORDER_LABELS[type] ?? ti
 
 export const riskLabel = (code: string) => RISK_LABELS[code] ?? titleWords(code);
 
-/** keyPopulationRiskFactors arrives as a JSON-encoded string array. */
-export function parseRiskFactors(raw: string | null | undefined): string[] {
-  if (!raw) return [];
+/** The strings of a JSON-encoded array ("[\\"Fever\\",\\"Gas\\"]"); null when `raw` is not one. */
+function jsonList(raw: string): string[] | null {
   try {
     const v: unknown = JSON.parse(raw);
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : null;
   } catch {
-    return [];
+    return null;
   }
 }
+
+/** "None of the above" / NOT_APPLICABLE mean no risk factor was recorded. */
+const NO_RISK = /^(none of the above|not[ _]applicable)$/i;
+
+/**
+ * keyPopulationRiskFactors (screening and examination) is a JSON-encoded string array
+ * ("[\"PREGNANCY\"]") or comma-separated text. Returns the recorded values, without the
+ * "no risk factor" ones.
+ */
+export function parseRiskFactors(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  return (jsonList(raw) ?? raw.split(','))
+    .map((x) => x.trim())
+    .filter((x) => x && !NO_RISK.test(x));
+}
+
+/** The parsed risk factors as shown: codes get a readable label, free text is kept. */
+const riskFactorLabels = (raw: string | null | undefined): string[] =>
+  parseRiskFactors(raw).map((x) => (/^[A-Z0-9_]+$/.test(x) ? riskLabel(x) : x));
 
 const byDateDesc = <T>(rows: T[], when: (r: T) => string | null | undefined) =>
   [...rows].sort((a, b) => (when(b) ?? '').localeCompare(when(a) ?? ''));
@@ -215,15 +249,11 @@ const withUnit = (
   return v && clean(unit) ? `${v} ${clean(unit)}` : v;
 };
 
-/** keyPopulationRiskFactors on the examination is plain comma-separated text. */
-const splitCsv = (raw: string | null | undefined): string[] =>
-  (raw ?? '')
-    .split(',')
-    .map((x) => x.trim())
-    .filter(Boolean)
-    .map((x) => (/^[A-Z0-9_]+$/.test(x) ? riskLabel(x) : x));
-
 const unique = (xs: string[]) => [...new Set(xs)];
+
+/** An older note's complaint is a JSON list or plain text; a list is shown comma-separated. */
+const complaintText = (raw: string | null | undefined): string | undefined =>
+  clean(raw ? (jsonList(raw)?.join(', ') ?? raw) : raw);
 
 /** OPD visits (complaints / drugs / remarks are separate lists) and the older notes -> table rows. */
 function buildComplaints(d: ApiBeneficiaryDetail): ChiefComplaint[] {
@@ -251,9 +281,10 @@ function buildComplaints(d: ApiBeneficiaryDetail): ChiefComplaint[] {
     }
   }
   for (const n of d.opdNotes ?? []) {
-    if (clean(n.chiefComplaint) || clean(n.medication) || clean(n.notes)) {
+    const complaint = complaintText(n.chiefComplaint);
+    if (complaint || clean(n.medication) || clean(n.notes)) {
       rows.push({
-        complaint: clean(n.chiefComplaint) ?? '',
+        complaint: complaint ?? '',
         medication: clean(n.medication),
         frequency: clean(n.frequency),
         duration: clean(n.duration),
@@ -286,13 +317,10 @@ function buildSummary(d: ApiBeneficiaryDetail): ClinicalSummary {
   const other = clean(screening?.otherSymptomsDetails);
   if (other) symptoms.push(other);
 
-  // "None of the above" / NOT_APPLICABLE mean no risk factor was recorded.
-  const noRisk = (x: string) =>
-    /^(none of the above|not applicable|not_applicable)$/i.test(x.trim());
-  const risks = parseRiskFactors(screening?.keyPopulationRiskFactors).map(riskLabel);
+  const risks = riskFactorLabels(screening?.keyPopulationRiskFactors);
   if (screening?.tobaccoUser) risks.push('Tobacco user');
   if (screening?.diabetic) risks.push('Diabetic');
-  if (!risks.length) risks.push(...splitCsv(exam?.keyPopulationRiskFactors));
+  if (!risks.length) risks.push(...riskFactorLabels(exam?.keyPopulationRiskFactors));
 
   const signs = exam
     ? SIGNS.filter(
@@ -315,7 +343,7 @@ function buildSummary(d: ApiBeneficiaryDetail): ClinicalSummary {
     chiefComplaints: buildComplaints(d),
     tbSymptoms: symptoms,
     clinicalSigns: signs,
-    riskFactors: unique(risks.filter((r) => !noRisk(r))),
+    riskFactors: unique(risks),
     hivStatus: humanize(screening?.hivStatus) ?? humanize(exam?.hivStatus) ?? 'Unknown',
     // Field notes have no source in the documented response yet.
     fieldNotes: [],
@@ -450,7 +478,7 @@ function visitsFromRecords(d: ApiBeneficiaryDetail): VisitOption[] {
 /** Builds the beneficiary page's model from the detail API response. */
 export function toCase(
   response: ApiBeneficiaryDetail,
-  listing: ListingContext = {},
+  context: CaseContext = {},
   saved: ApiAssessmentsResponse | ApiAssessmentDraft[] | null = null,
 ): Case {
   const d = withDefaults(response);
@@ -459,15 +487,14 @@ export function toCase(
   const diagnostics = buildDiagnostics(d);
   const g = guardian(d);
   const addr = p.currentAddress ?? p.permanentAddress;
-  const raw = listing.status ?? '';
+  const raw = context.status ?? '';
   const latest = d.screenings[0];
   const { drafts, submitted } = splitAssessments(saved);
-  // The detail calls carry no case status. Without the list's (a new tab, a pasted link) only a
-  // submitted assessment can tell that the case is completed; otherwise the status is unknown.
+  // The beneficiary call carries no case status. Without the case call's, only a
+  // submitted assessment can tell that the case is completed.
   const completed =
     raw.startsWith('COMPLETED') ||
     (!raw && submitted.some((a) => a.resultingStatus?.startsWith('COMPLETED')));
-  const statusKnown = completed || raw.startsWith('PENDING');
   const pendingType: PendingType | undefined = completed
     ? undefined
     : raw.includes('RE_REVIEW')
@@ -485,10 +512,11 @@ export function toCase(
       draft: a.draft,
       lastSavedAt: savedAt(a),
       specialistName: a.doctorName,
+      specialisation: a.specialisation?.trim() || null,
       payload: assessmentToPayload(a),
       record: a.draft ? null : assessmentToRecord(a),
     }));
-  const lock = listing.inReview ?? null;
+  const lock = context.inReview ?? null;
   const visits = buildVisits(d);
 
   return {
@@ -504,13 +532,12 @@ export function toCase(
     phone: p.preferredPhone,
     areaType: p.residentialArea,
     village: addr?.village ?? null,
-    // Only the list knows this; better blank than a different date (screening / registration).
-    listedOn: listing.listedOn ?? '',
+    // Only the case call knows this; better blank than a different date (screening / registration).
+    listedOn: context.listedOn ?? '',
     status: completed ? 'completed' : 'pending',
     pendingType,
-    statusKnown,
     hasDraft: !!draft,
-    hasNewEvidence: listing.hasNewEvidence ?? false,
+    hasNewEvidence: context.hasNewEvidence ?? false,
     tbSymptomStatus:
       (isYes(latest?.symptomatic) ?? summary.tbSymptoms.length > 0)
         ? 'symptomatic'

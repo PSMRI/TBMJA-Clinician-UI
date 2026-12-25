@@ -150,11 +150,21 @@ describe('CasesService.counts', () => {
       status: string;
     }
 
-    it('combines /beneficiary and /assessments (draft) with what the list handed over', () => {
+    const summary = (over: object = {}) => ({
+      caseID: 54,
+      status: 'PENDING_INITIAL',
+      dateListed: '2026-11-26T17:19:41',
+      newEvidence: false,
+      inReview: { inReview: false, byDoctor: null, mine: false, lockedUntil: null },
+      ...over,
+    });
+    const flushCase = (over: object = {}) =>
+      http.expectOne(base).flush({ success: true, message: 'Success', data: summary(over) });
+
+    it('combines the case, /beneficiary and /assessments (draft)', () => {
       let got: Got | undefined;
-      service
-        .get('54', { status: 'PENDING_INITIAL', listedOn: '2026-11-26T17:19:41' })
-        .subscribe((c) => (got = c as unknown as Got));
+      service.get('54').subscribe((c) => (got = c as unknown as Got));
+      flushCase();
       http
         .expectOne(`${base}/beneficiary`)
         .flush({ success: true, message: 'Success', data: detail });
@@ -172,6 +182,7 @@ describe('CasesService.counts', () => {
 
     it('beneficiary carries no visitCode by default; assessments waits for it and uses the visitCode it returns', () => {
       service.get('54').subscribe();
+      flushCase();
       const first = http.expectOne((r) => r.url === `${base}/beneficiary`);
       expect(first.request.params.has('visitCode')).toBeFalse();
       http.expectNone((r) => r.url === `${base}/assessments`); // not before the beneficiary resolves
@@ -182,7 +193,8 @@ describe('CasesService.counts', () => {
     });
 
     it('a picked visit goes to both calls', () => {
-      service.get('54', {}, 111).subscribe();
+      service.get('54', 111).subscribe();
+      flushCase();
       const ben = http.expectOne((r) => r.url === `${base}/beneficiary`);
       expect(ben.request.params.get('visitCode')).toBe('111');
       ben.flush({ success: true, message: 'ok', data: { ...detail, visitCode: 111 } });
@@ -193,12 +205,10 @@ describe('CasesService.counts', () => {
 
     it('the assessments call is silent; when it fails the page still opens without a draft', () => {
       let got: Got | undefined;
-      service
-        .get('54', {
-          status: 'PENDING_INITIAL',
-          inReview: { byDoctor: 'me', mine: true, lockedUntil: null },
-        })
-        .subscribe((c) => (got = c as unknown as Got));
+      service.get('54').subscribe((c) => (got = c as unknown as Got));
+      flushCase({
+        inReview: { inReview: true, byDoctor: 'me', mine: true, lockedUntil: null },
+      });
       http
         .expectOne(`${base}/beneficiary`)
         .flush({ success: true, message: 'Success', data: detail });
@@ -211,6 +221,7 @@ describe('CasesService.counts', () => {
     it('fails when the beneficiary call fails', () => {
       let error: unknown;
       service.get('54').subscribe({ error: (e) => (error = e) });
+      flushCase();
       http
         .expectOne(`${base}/beneficiary`)
         .flush(
@@ -334,7 +345,7 @@ describe('CasesService.counts', () => {
       remarks: '',
     };
 
-    it('saveDraft POSTs the draft body (the documented sample) and is silent on failure', () => {
+    it('saveDraft POSTs the draft body (the documented sample) and shows the error popup on failure', () => {
       service.saveDraft('54', form, 9050471001).subscribe();
       const req = http.expectOne(draftUrl);
       expect(req.request.method).toBe('POST');
@@ -345,7 +356,7 @@ describe('CasesService.counts', () => {
         cxrInterpretation: 'Right upper zone opacity',
         clinicalNotes: 'Cough for 3 weeks',
       });
-      expect(req.request.headers.has('X-Skip-Error-Dialog')).toBeTrue();
+      expect(req.request.headers.has('X-Skip-Error-Dialog')).toBeFalse();
       req.flush({ statusCode: 200, message: 'Draft saved', data: { caseID: 54 } });
     });
 
@@ -404,6 +415,13 @@ describe('CasesService.counts', () => {
         retestRequests: ['NAAT'],
         message: 'Assessment submitted',
       });
+    });
+
+    it('neither call opts out of the error popup, so the server message is shown', () => {
+      service.saveDraft('54', form, 9050471001).subscribe();
+      expect(http.expectOne(draftUrl).request.headers.has('X-Skip-Error-Dialog')).toBeFalse();
+      service.submitAssessment('54', form, 9050471001).subscribe();
+      expect(http.expectOne(submitUrl).request.headers.has('X-Skip-Error-Dialog')).toBeFalse();
     });
 
     it('submitAssessment adds xrayExternalOrderID only when given (submit only, never the draft)', () => {

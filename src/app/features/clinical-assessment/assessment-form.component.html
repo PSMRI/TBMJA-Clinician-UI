@@ -34,59 +34,57 @@
         <z-form-message zType="error">{{ e }}</z-form-message>
       }
     </z-form-field>
-    <z-form-field>
-      <z-form-label>Clinical specialist</z-form-label>
-      <p class="rounded-md bg-muted px-3 py-2 text-sm">{{ header().name }}</p>
-    </z-form-field>
-    <z-form-field>
-      <z-form-label>Specialist type</z-form-label>
-      <p class="rounded-md bg-muted px-3 py-2 text-sm">{{ header().type }}</p>
-    </z-form-field>
+    @if (specialist(); as by) {
+      <z-form-field>
+        <z-form-label>Clinical specialist</z-form-label>
+        <p class="rounded-md bg-muted px-3 py-2 text-sm">{{ by.name }}</p>
+      </z-form-field>
+      <z-form-field>
+        <z-form-label>Specialist type</z-form-label>
+        <p class="rounded-md bg-muted px-3 py-2 text-sm">{{ by.type }}</p>
+      </z-form-field>
+    }
   </fieldset>
 
   <!-- Section 2: Review of diagnostic evidence -->
   <fieldset class="grid gap-5">
     <legend class="mb-1 text-sm font-semibold">2. Review of diagnostic evidence</legend>
 
-    @if (cxrMissing()) {
-      <p class="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">CXR not available</p>
-    } @else {
-      <z-form-field>
-        <z-form-label id="quality-label">Is the quality of CXR adequate?</z-form-label>
-        <z-radio-group
-          class="flex flex-row gap-6"
-          aria-labelledby="quality-label"
-          formControlName="cxrQualityAdequate"
+    <z-form-field>
+      <z-form-label id="quality-label">Is the quality of CXR adequate?</z-form-label>
+      <z-radio-group
+        class="flex flex-row gap-6"
+        aria-labelledby="quality-label"
+        formControlName="cxrQualityAdequate"
+      >
+        <z-radio [value]="true">Yes</z-radio>
+        <z-radio [value]="false">No</z-radio>
+      </z-radio-group>
+      @if (qualityInadequate()) {
+        <p
+          class="mt-2 rounded-md bg-(--warning-subtle) px-3 py-2 text-sm text-(--warning-emphasis)"
         >
-          <z-radio [value]="true">Yes</z-radio>
-          <z-radio [value]="false">No</z-radio>
-        </z-radio-group>
-        @if (qualityInadequate()) {
-          <p
-            class="mt-2 rounded-md bg-(--warning-subtle) px-3 py-2 text-sm text-(--warning-emphasis)"
-          >
-            Only Remarks can be entered. On submit this case moves to Pending &gt; Re-review.
-          </p>
-        }
-      </z-form-field>
-
-      @if (!qualityInadequate()) {
-        <div formGroupName="interpretation">
-          <z-form-label>Clinical interpretation of CXR</z-form-label>
-          <div class="mt-1">
-            <app-assisted-textarea
-              inputId="interpretationText"
-              [control]="form.controls.interpretation.controls.text"
-              [rows]="3"
-              [maxLength]="500"
-              placeholder="Enter your interpretation of the X-ray"
-            />
-          </div>
-          @if (err('interpretation'); as e) {
-            <z-form-message zType="error">{{ e }}</z-form-message>
-          }
-        </div>
+          Only Remarks can be entered. On submit this case moves to Pending &gt; Re-review.
+        </p>
       }
+    </z-form-field>
+
+    @if (!qualityInadequate()) {
+      <div formGroupName="interpretation">
+        <z-form-label>Clinical interpretation of CXR</z-form-label>
+        <div class="mt-1">
+          <app-assisted-textarea
+            inputId="interpretationText"
+            [control]="form.controls.interpretation.controls.text"
+            [rows]="3"
+            [maxLength]="500"
+            placeholder="Enter your interpretation of the X-ray"
+          />
+        </div>
+        @if (err('interpretation'); as e) {
+          <z-form-message zType="error">{{ e }}</z-form-message>
+        }
+      </div>
     }
 
     @if (!qualityInadequate()) {

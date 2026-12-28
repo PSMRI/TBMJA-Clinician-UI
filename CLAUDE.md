@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Clinical Specialist UI (TBMJA PRD) - Angular 20 app (standalone components, signals, Tailwind v4). See README.md for architecture and PRD assumptions.
+Clinical Specialist UI (TBMJA PRD) - Angular 20 app (standalone components, signals, Tailwind v4). See docs/architecture.md and docs/prd-notes.md.
 
 ## Commands
 - `npm start` (port 4200; talks to the real APIs in `src/environments/`, there is no mock backend) · `npm test` · `npm run lint` · `npm run build` · `npm run format`
@@ -18,4 +18,4 @@ Clinical Specialist UI (TBMJA PRD) - Angular 20 app (standalone components, sign
 - **No mock data in the app**: no fake backend, seed cases, demo logins or sample DICOM files. Unit tests build their own fixtures (`src/app/testing/case-fixtures.ts`).
 - Only `cornerstone-engine.service.ts` and `viewer-tools.ts` may import `@cornerstonejs/*`.
 - Prettier (single quotes, 80 cols) and ESLint are enforced; run `npm run format && npm run lint`.
-- Don't remove the Cornerstone build workarounds (codec patch script, `decode.worker.ts`) - see README.
+- Don't remove the Cornerstone build workarounds (codec patch script, `decode.worker.ts`) - see docs/architecture.md.

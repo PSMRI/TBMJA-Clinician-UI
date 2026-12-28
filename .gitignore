@@ -46,3 +46,6 @@ src/environments/environment.ts
 src/environments/environment.ci.ts
 /tsconfig.spec.agent-*.json
 /coverage
+
+# Maven output
+/target

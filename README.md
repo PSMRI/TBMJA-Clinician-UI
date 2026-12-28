@@ -58,6 +58,14 @@ npm run build       # production build
 npm run build-ci    # build configured through environment variables
 ```
 
+To build a deployable WAR file (needs JDK 17 and Maven):
+
+```bash
+mvn -B package --file pom.xml -P <profile_name>
+```
+
+The available profiles are `dev`, `prod` and `ci`. The file is created as `target/tbmja-clinician.war`.
+
 For `build-ci`, see `src/environments/environment.ci.ts.template` and [Environments and deployment](docs/architecture.md#environments-and-deployment).
 
 ### Tests and lint

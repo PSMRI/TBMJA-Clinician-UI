@@ -1,3 +1,24 @@
+/*
+ * AMRIT – Accessible Medical Records via Integrated Technology
+ * Integrated EHR (Electronic Health Records) Solution
+ *
+ * Copyright (C) "Piramal Swasthya Management and Research Institute"
+ *
+ * This file is part of AMRIT.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see https://www.gnu.org/licenses/.
+ */
 import { ApiBeneficiaryDetail, ApiGeneralExamination } from '../../core/models/case.model';
 import {
   humanize,
@@ -468,6 +489,21 @@ describe('Clinical Summary field mapping', () => {
     expect(s.clinicalSigns).toEqual(['Pallor', 'Cyanosis', 'Oedema']);
   });
 
+  it("an older note's JSON-list complaint is shown comma-separated, plain text as it is", () => {
+    const note = (chiefComplaint: string) => ({
+      chiefComplaint,
+      medication: null,
+      frequency: null,
+      duration: null,
+      notes: null,
+    });
+    const c = withData({
+      opdVisits: [],
+      opdNotes: [note('["Fever","Gas"]'), note('Cough, mild'), note('[]')],
+    });
+    expect(c.chiefComplaints.map((r) => r.complaint)).toEqual(['Fever, Gas', 'Cough, mild']);
+  });
+
   it("risk factors use the screening list, else the examination's comma-separated text", () => {
     const none = { ...REAL.screenings[0], keyPopulationRiskFactors: null };
     const fromExam = withData({
@@ -475,6 +511,11 @@ describe('Clinical Summary field mapping', () => {
       generalExaminations: [{ ...EXAM, keyPopulationRiskFactors: 'Smoker, DIABETES, ' }],
     });
     expect(fromExam.riskFactors).toEqual(['Smoker', 'Diabetes']);
+    const fromJson = withData({
+      screenings: [{ ...none, keyPopulationRiskFactors: '["NOT_APPLICABLE"]' }],
+      generalExaminations: [{ ...EXAM, keyPopulationRiskFactors: '["COPD","NOT_APPLICABLE"]' }],
+    });
+    expect(fromJson.riskFactors).toEqual(['COPD']);
     const both = withData({
       generalExaminations: [{ ...EXAM, keyPopulationRiskFactors: 'Smoker' }],
     });
@@ -517,7 +558,9 @@ describe('mapper helpers', () => {
   });
   it('parses the JSON-string risk factors and survives bad input', () => {
     expect(parseRiskFactors('["A","B"]')).toEqual(['A', 'B']);
-    expect(parseRiskFactors('not json')).toEqual([]);
+    expect(parseRiskFactors('Smoker, DIABETES, ')).toEqual(['Smoker', 'DIABETES']);
+    expect(parseRiskFactors('["NOT_APPLICABLE"]')).toEqual([]);
+    expect(parseRiskFactors('None of the above')).toEqual([]);
     expect(parseRiskFactors(null)).toEqual([]);
   });
   it('labels unknown risk codes readably', () => {
@@ -552,14 +595,10 @@ describe('review lock and saved assessments', () => {
   };
   const other = { byDoctor: 'Dr X', mine: false, lockedUntil: '2026-11-28T18:20:00' };
 
-  it('knows the status from the list, else only that a submitted case is completed', () => {
-    expect(toCase(REAL, { status: 'PENDING_INITIAL' }).statusKnown).toBeTrue();
-    expect(toCase(REAL).statusKnown).toBeFalse();
-    expect(toCase(REAL, {}, [draft as never]).statusKnown).toBeFalse();
+  it('takes the status from the case, else from a completed submission', () => {
+    expect(toCase(REAL, { status: 'PENDING_INITIAL' }).status).toBe('pending');
     const done = { ...draft, draft: false, resultingStatus: 'COMPLETED' };
-    const c = toCase(REAL, {}, [done as never]);
-    expect(c.status).toBe('completed');
-    expect(c.statusKnown).toBeTrue();
+    expect(toCase(REAL, {}, [done as never]).status).toBe('completed');
   });
 
   it('keeps who holds the lock', () => {

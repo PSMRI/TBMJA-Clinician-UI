@@ -10,8 +10,8 @@
 
 1. Clone the repository with its submodule:
    ```bash
-   git clone --recurse-submodules https://github.com/PSMRI/MMU-UI.git
-   cd doctors-ui
+   git clone --recurse-submodules https://github.com/PSMRI/TBMJA-Clinician-UI.git
+   cd TBMJA-Clinician-UI
    ```
    If you already cloned it: `git submodule update --init`
 
@@ -75,5 +75,5 @@ npm test
 
 ## Questions?
 
-See [README.md](README.md) for architecture notes and PRD assumptions.
+See [Architecture](docs/architecture.md) and [PRD notes](docs/prd-notes.md).
 File issues in the [main AMRIT repo](https://github.com/PSMRI/AMRIT/issues).

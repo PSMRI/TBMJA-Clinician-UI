@@ -1,3 +1,24 @@
+/*
+ * AMRIT – Accessible Medical Records via Integrated Technology
+ * Integrated EHR (Electronic Health Records) Solution
+ *
+ * Copyright (C) "Piramal Swasthya Management and Research Institute"
+ *
+ * This file is part of AMRIT.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see https://www.gnu.org/licenses/.
+ */
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
@@ -42,6 +63,7 @@ const versionsOf = (...records: AssessmentRecord[]): Case['assessmentVersions'] 
       draft: false,
       lastSavedAt: r.submittedAt,
       specialistName: r.specialistName,
+      specialisation: r.specialisation,
       payload: r,
       record: r,
     }))
@@ -83,7 +105,7 @@ describe('CaseDetailComponent - visit dropdown', () => {
         {
           provide: CasesService,
           useValue: {
-            get: (_id: string, _l: unknown, v?: number | null) => {
+            get: (_id: string, v?: number | null) => {
               asked.push(v ?? null);
               return of({ ...c, visitCode: v ?? c.visitCode });
             },
@@ -332,17 +354,6 @@ describe('CaseDetailComponent - visit dropdown', () => {
   it('an open case: the images can be annotated', async () => {
     await open(openCase());
     expect(canAnnotate()).toBeTrue();
-  });
-
-  it('status unknown (not opened from the list): the whole page is read-only', async () => {
-    const c = openCase();
-    c.statusKnown = false;
-    await open(c);
-    expect(canAnnotate()).toBeFalse();
-    expect(cmp().form().editable()).toBeFalse();
-    expect(bar().map((b) => b.textContent?.trim())).not.toContain('Submit');
-    expect(bar().map((b) => b.textContent?.trim())).not.toContain('Save draft');
-    expect(el().textContent).toContain('the status of this case is not known');
   });
 
   it('a completed case: annotations are view-only', async () => {

@@ -1,8 +1,30 @@
+/*
+ * AMRIT – Accessible Medical Records via Integrated Technology
+ * Integrated EHR (Electronic Health Records) Solution
+ *
+ * Copyright (C) "Piramal Swasthya Management and Research Institute"
+ *
+ * This file is part of AMRIT.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see https://www.gnu.org/licenses/.
+ */
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, of } from 'rxjs';
 import { environment } from '../../../environments/environment';
+import { loginUrlTree } from '../auth/return-url';
 import { AuthService } from './auth.service';
 import { ConfirmationService } from './confirmation.service';
 import { SKIP_ERROR_DIALOG } from '../http/api-url';
@@ -46,7 +68,9 @@ export class SessionTimeoutService {
     this.stop();
     this.confirmation.closeAll();
     this.auth.clearSession();
-    this.router.navigate(['/login']).then(() => {
+    // The page being left, or the one still being opened (the session check can fail mid-navigation).
+    const page = this.router.getCurrentNavigation()?.extractedUrl.toString() ?? this.router.url;
+    this.router.navigateByUrl(loginUrlTree(this.router, page)).then(() => {
       this.confirmation.alert(message, 'error', 'Session expired').subscribe(() => {
         this.expiring = false;
       });

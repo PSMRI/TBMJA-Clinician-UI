@@ -1,3 +1,24 @@
+/*
+ * AMRIT – Accessible Medical Records via Integrated Technology
+ * Integrated EHR (Electronic Health Records) Solution
+ *
+ * Copyright (C) "Piramal Swasthya Management and Research Institute"
+ *
+ * This file is part of AMRIT.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see https://www.gnu.org/licenses/.
+ */
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -27,7 +48,7 @@ interface Chip {
     <article class="rounded-lg border bg-card shadow-sm transition-shadow hover:shadow-md">
       <a
         [routerLink]="[basePath(), item().id]"
-        [state]="{ listing: listing(), listQuery: listQuery() }"
+        [state]="{ listQuery: listQuery() }"
         class="block rounded-lg p-4 focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
       >
         <div class="flex flex-wrap items-start justify-between gap-2">
@@ -151,14 +172,6 @@ export class CaseCardComponent {
   protected readonly canMarkInReview = computed(
     () => this.item().status.startsWith('PENDING') && !this.item().inReview,
   );
-
-  /** What the detail endpoint doesn't repeat; survives a page refresh (it lives in history.state). */
-  protected readonly listing = computed(() => ({
-    status: this.item().status,
-    listedOn: this.item().listedOn,
-    hasNewEvidence: this.item().hasNewEvidence,
-    inReview: this.item().inReview,
-  }));
 
   protected readonly ageGender = computed(() => {
     const { age, gender } = this.item();

@@ -1,3 +1,24 @@
+/*
+ * AMRIT – Accessible Medical Records via Integrated Technology
+ * Integrated EHR (Electronic Health Records) Solution
+ *
+ * Copyright (C) "Piramal Swasthya Management and Research Institute"
+ *
+ * This file is part of AMRIT.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see https://www.gnu.org/licenses/.
+ */
 /**
  * Domain model for the Clinical Assessment & Diagnosis module (TBMJA PRD - Clinical Specialist).
  *
@@ -759,6 +780,8 @@ export interface AssessmentVersion {
   /** `lastSavedAt`, else the submit time / assessment date when the API left it out. */
   lastSavedAt: string;
   specialistName: string;
+  /** null when the API doesn't send it. */
+  specialisation: string | null;
   payload: AssessmentPayload;
   /** The submitted assessment's details (who / when); null for a draft. */
   record: AssessmentRecord | null;
@@ -793,8 +816,6 @@ export interface Case extends Omit<
   profile?: ApiProfile;
   /** Who has the case in review, if anyone. */
   lock: CaseLock | null;
-  /** False when nothing says whether the case is still open: the page is then read-only. */
-  statusKnown: boolean;
   summary: ClinicalSummary;
   diagnostics: Diagnostics;
   /** Submitted visits, oldest first. */

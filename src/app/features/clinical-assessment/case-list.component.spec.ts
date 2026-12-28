@@ -1,3 +1,24 @@
+/*
+ * AMRIT – Accessible Medical Records via Integrated Technology
+ * Integrated EHR (Electronic Health Records) Solution
+ *
+ * Copyright (C) "Piramal Swasthya Management and Research Institute"
+ *
+ * This file is part of AMRIT.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see https://www.gnu.org/licenses/.
+ */
 import { CaseCardComponent } from './case-card.component';
 import { By } from '@angular/platform-browser';
 import { TestBed } from '@angular/core/testing';
@@ -91,12 +112,12 @@ describe('CaseListComponent (server-driven)', () => {
     total: 57,
   };
 
-  it('asks the server for the default view: pending / initial / oldest first / page 1', () => {
+  it('asks the server for the default view: pending / initial / newest first / page 1', () => {
     const { requests } = setup(page);
     expect(requests[0]).toEqual({
       tab: 'PENDING',
       type: 'INITIAL',
-      sort: 'DATE_LISTED_OLDEST',
+      sort: 'DATE_LISTED_NEWEST',
       vanID: null,
       aiInvalidCxr: false,
       search: null,

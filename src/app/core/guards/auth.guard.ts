@@ -1,6 +1,28 @@
+/*
+ * AMRIT – Accessible Medical Records via Integrated Technology
+ * Integrated EHR (Electronic Health Records) Solution
+ *
+ * Copyright (C) "Piramal Swasthya Management and Research Institute"
+ *
+ * This file is part of AMRIT.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see https://www.gnu.org/licenses/.
+ */
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { catchError, map, of, switchMap } from 'rxjs';
+import { RETURN_URL, loginUrlTree } from '../auth/return-url';
 import { AuthService, NOT_AUTHORIZED_MESSAGE } from '../services/auth.service';
 import { ConfirmationService } from '../services/confirmation.service';
 
@@ -9,11 +31,11 @@ import { ConfirmationService } from '../services/confirmation.service';
  * Register it as `canActivateChild`: a plain `canActivate` on the layout route does not rerun when
  * only the child changes (e.g. /home to /dashboard).
  */
-export const authGuard: CanActivateFn = () => {
+export const authGuard: CanActivateFn = (_route, state) => {
   const auth = inject(AuthService);
   const router = inject(Router);
   const confirmation = inject(ConfirmationService);
-  const toLogin = router.createUrlTree(['/login']);
+  const toLogin = loginUrlTree(router, state.url);
 
   if (!auth.token) return toLogin;
   // A failed check must also drop the local session. Otherwise /login still sees a token, bounces
@@ -39,7 +61,9 @@ export const authGuard: CanActivateFn = () => {
 };
 
 /** Keeps signed-in doctors out of /login. */
-export const loginRedirectGuard: CanActivateFn = () => {
+export const loginRedirectGuard: CanActivateFn = (route) => {
   const auth = inject(AuthService);
-  return auth.isLoggedIn() ? inject(Router).createUrlTree(['/home']) : true;
+  return auth.isLoggedIn()
+    ? inject(Router).parseUrl(route.queryParamMap.get(RETURN_URL) || '/home')
+    : true;
 };

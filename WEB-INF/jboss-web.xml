@@ -1,0 +1,3 @@
+<jboss-web>
+  <context-root>/tbmja-clinician</context-root>
+</jboss-web>

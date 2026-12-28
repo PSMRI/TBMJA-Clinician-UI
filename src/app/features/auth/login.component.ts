@@ -1,3 +1,24 @@
+/*
+ * AMRIT – Accessible Medical Records via Integrated Technology
+ * Integrated EHR (Electronic Health Records) Solution
+ *
+ * Copyright (C) "Piramal Swasthya Management and Research Institute"
+ *
+ * This file is part of AMRIT.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see https://www.gnu.org/licenses/.
+ */
 import {
   ChangeDetectionStrategy,
   Component,
@@ -9,9 +30,10 @@ import {
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideEye, lucideEyeOff, lucideLock, lucideUser } from '@ng-icons/lucide';
+import { RETURN_URL } from '../../core/auth/return-url';
 import { apiErrorMessage, apiErrorTitle } from '../../core/error/api-error';
 import { AuthService } from '../../core/services/auth.service';
 import { ConfirmationService } from '../../core/services/confirmation.service';
@@ -31,6 +53,7 @@ export class LoginComponent {
   private readonly fb = inject(FormBuilder).nonNullable;
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly confirmation = inject(ConfirmationService);
 
   private readonly userNameInput =
@@ -66,7 +89,8 @@ export class LoginComponent {
       next: (out) => {
         this.submitting.set(false);
         if (out.kind === 'ok') {
-          this.router.navigate(['/home']);
+          const returnUrl = this.route.snapshot.queryParamMap.get(RETURN_URL);
+          this.router.navigateByUrl(returnUrl || '/home');
         } else if (out.kind === 'already-logged-in' && !doLogout) {
           this.confirmation
             .confirm('Already signed in', out.message, {

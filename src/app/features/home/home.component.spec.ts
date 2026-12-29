@@ -35,6 +35,7 @@ const COUNTS: CaseCounts = {
   reReviewWithNewEvidence: 0,
   inReview: 0,
   completed: 0,
+  referHc: 4,
 };
 
 const CXR_COUNTS: CaseCounts = { ...COUNTS, total: 9, pending: 6, completed: 3 };
@@ -75,6 +76,11 @@ describe('HomeComponent cards', () => {
     const { cards } = render(both);
     expect(cards()[0]).toBe('57 | Clinical Assessment | 57 pending · 0 completed');
     expect(cards()[1]).toBe('9 | CXR Assessment | 6 pending · 3 completed');
+  });
+
+  it('shows the Referrals card with only the referHc total', () => {
+    const { cards } = render(both);
+    expect(cards()[2]).toBe('4 | Referred to a Specialist / Higher Centre | ');
   });
 
   it('asks the counts API with aiInvalidCxr false for Clinical Assessment and true for CXR', () => {

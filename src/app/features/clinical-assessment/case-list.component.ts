@@ -66,6 +66,8 @@ const SORT_TO_API: Record<Sort, ApiCaseSort> = {
  *  sort: Date listed oldest first | newest first | Name A-Z;
  *  default: newest first on every tab.
  *
+ * The Referrals list is the same screen with the fixed tab REFER_HC and no tabs or sub-tabs.
+ *
  * Filtering, sorting, search and paging are done by the server (POST clinicalAssessment/list);
  * the tab numbers come from GET clinicalAssessment/counts. Tab / sub-tab / sort / page / search
  * live in the URL so the view survives refresh and Back.
@@ -143,14 +145,15 @@ export class CaseListComponent {
   /** Beneficiaries whose "Review" request is in flight (each card tracks its own). */
   protected readonly markingIds = signal<ReadonlySet<string>>(new Set());
 
+  private readonly statusFilter = computed<Pick<CaseListRequest, 'tab' | 'type'>>(() => {
+    const listTab = this.def().listTab;
+    if (listTab) return { tab: listTab, type: null };
+    if (this.activeTab() === 'completed') return { tab: 'COMPLETED', type: null };
+    return { tab: 'PENDING', type: this.activeType() === 're-review' ? 'RE_REVIEW' : 'INITIAL' };
+  });
+
   private readonly request = computed<CaseListRequest>(() => ({
-    tab: this.activeTab() === 'completed' ? 'COMPLETED' : 'PENDING',
-    type:
-      this.activeTab() === 'pending'
-        ? this.activeType() === 're-review'
-          ? 'RE_REVIEW'
-          : 'INITIAL'
-        : null,
+    ...this.statusFilter(),
     sort: SORT_TO_API[this.activeSort()],
     vanID: null,
     aiInvalidCxr: this.def().aiInvalidCxr,
@@ -244,6 +247,7 @@ export class CaseListComponent {
   }
 
   private loadCounts(): void {
+    if (this.def().listTab) return; // no tabs to number
     this.service
       .counts(this.def().aiInvalidCxr)
       .subscribe({ next: (c) => this.counts.set(c), error: () => undefined });

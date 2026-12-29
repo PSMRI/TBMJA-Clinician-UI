@@ -45,6 +45,7 @@ describe('CasesService.counts', () => {
       total: 57,
       pending: 57,
       pendingInitial: 57,
+      referHc: 0,
       pendingReReview: 0,
       reReviewWithNewEvidence: 0,
       inReview: 0,

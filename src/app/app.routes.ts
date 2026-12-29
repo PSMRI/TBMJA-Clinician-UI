@@ -22,6 +22,7 @@
 import { Routes } from '@angular/router';
 import { authGuard, loginRedirectGuard } from './core/guards/auth.guard';
 import { unsavedChangesGuard } from './core/guards/unsaved-changes.guard';
+import { SECTIONS, Section } from './features/clinical-assessment/sections';
 
 /** Feature pages are lazy-loaded; the heavy Cornerstone bundle only loads on the beneficiary route. */
 export const routes: Routes = [
@@ -49,9 +50,9 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/dashboard/dashboard.component').then((m) => m.DashboardComponent),
       },
-      ...(['all', 'cxr'] as const).flatMap((section) => {
-        const path = section === 'cxr' ? 'cxr-assessment' : 'clinical-assessment';
-        const title = section === 'cxr' ? 'CXR Assessment' : 'Clinical Assessment';
+      ...(Object.keys(SECTIONS) as Section[]).flatMap((section) => {
+        const { title } = SECTIONS[section];
+        const path = SECTIONS[section].path.slice(1); // route paths have no leading slash
         return [
           {
             path,

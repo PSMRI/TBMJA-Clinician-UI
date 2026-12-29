@@ -25,7 +25,7 @@ import { CaseCounts } from '../../core/models/case.model';
 import { CasesService } from '../clinical-assessment/cases.service';
 import { SECTIONS, Section } from '../clinical-assessment/sections';
 
-/** PRD Home cards: "Clinical Assessment" (+ the CXR list) (the full list has a count badge = Pending + Completed from the counts API). */
+/** PRD Home cards: "Clinical Assessment" (+ the CXR list) (the full list has a count badge = Pending + Completed from the counts API), plus "Referrals" (total only). */
 @Component({
   selector: 'app-home',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -59,13 +59,15 @@ import { SECTIONS, Section } from '../clinical-assessment/sections';
             </svg>
           </div>
           <h2 class="mt-4 text-lg font-semibold">{{ c.title }}</h2>
-          <p class="mt-1 text-sm text-muted-foreground">
-            @if (c.pending !== null) {
-              {{ c.pending }} pending · {{ c.completed }} completed
-            } @else {
-              Loading…
-            }
-          </p>
+          @if (c.showBreakdown) {
+            <p class="mt-1 text-sm text-muted-foreground">
+              @if (c.pending !== null) {
+                {{ c.pending }} pending · {{ c.completed }} completed
+              } @else {
+                Loading…
+              }
+            </p>
+          }
         </a>
       }
     </div>
@@ -77,18 +79,21 @@ export class HomeComponent {
 
   /**
    * One card per list section, each with the server's totals
-   * (GET clinicalAssessment/counts?aiInvalidCxr=false|true).
+   * (GET clinicalAssessment/counts?aiInvalidCxr=false|true). The Referrals card takes `referHc`
+   * from the Clinical Assessment counts.
    */
   protected readonly cards = computed(() =>
     (Object.keys(SECTIONS) as Section[]).map((key) => {
-      const n = this.counts()[key];
+      const { listTab } = SECTIONS[key];
+      const n = this.counts()[listTab ? 'all' : key];
       return {
         key,
         path: SECTIONS[key].path,
         title: SECTIONS[key].title,
         pending: n?.pending ?? null,
         completed: n?.completed ?? null,
-        total: n?.total ?? null,
+        total: (listTab ? n?.referHc : n?.total) ?? null,
+        showBreakdown: !listTab,
       };
     }),
   );
@@ -96,6 +101,7 @@ export class HomeComponent {
   constructor() {
     // The interceptor already shows an error popup if a call fails.
     for (const key of Object.keys(SECTIONS) as Section[]) {
+      if (SECTIONS[key].listTab) continue;
       this.cases.counts(SECTIONS[key].aiInvalidCxr).subscribe({
         next: (c) => this.counts.update((all) => ({ ...all, [key]: c })),
         error: () => undefined,

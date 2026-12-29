@@ -67,11 +67,13 @@ export interface CaseCounts {
   reReviewWithNewEvidence: number;
   inReview: number;
   completed: number;
+  /** Referred beneficiaries: the Referrals card's total. */
+  referHc: number;
 }
 
 // ---- Clinical Assessment API: POST clinicalAssessment/list --------------------------------
 
-export type ApiCaseTab = 'PENDING' | 'COMPLETED';
+export type ApiCaseTab = 'PENDING' | 'COMPLETED' | 'REFER_HC';
 export type ApiCaseType = 'INITIAL' | 'RE_REVIEW';
 export type ApiCaseSort = 'DATE_LISTED_OLDEST' | 'DATE_LISTED_NEWEST' | 'NAME_AZ';
 

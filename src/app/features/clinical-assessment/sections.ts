@@ -21,9 +21,10 @@
  */
 /**
  * The Home cards that open a beneficiary list. Every section shows the same list, detail and
- * assessment screens; they differ only in which beneficiaries the server lists (`aiInvalidCxr`) and where they live in the URL.
+ * assessment screens; they differ only in which beneficiaries the server lists (`aiInvalidCxr`, `listTab`) and where they
+ * live in the URL.
  */
-export type Section = 'all' | 'cxr';
+export type Section = 'all' | 'cxr' | 'referral';
 
 export interface SectionDef {
   /** Base URL; the detail page is `${path}/:id`. */
@@ -32,6 +33,11 @@ export interface SectionDef {
   description: string;
   /** Sent as `aiInvalidCxr` to the list API: it splits the cards (false = Clinical Assessment, true = CXR). */
   aiInvalidCxr: boolean;
+  /**
+   * Set for a list with a single fixed `tab`: it has no Pending / Completed tabs or sub-tabs, and
+   * its Home card shows only a total.
+   */
+  listTab?: 'REFER_HC';
 }
 
 export const SECTIONS: Record<Section, SectionDef> = {
@@ -48,6 +54,14 @@ export const SECTIONS: Record<Section, SectionDef> = {
     description: 'Beneficiaries whose chest X-ray (CXR) image is available for review.',
     aiInvalidCxr: true,
   },
+  referral: {
+    path: '/referrals',
+    title: 'Referred to a Specialist / Higher Centre',
+    description: 'Referred beneficiaries in your mapped location.',
+    aiInvalidCxr: false,
+    listTab: 'REFER_HC',
+  },
 };
 
-export const sectionOf = (value: string | undefined): Section => (value === 'cxr' ? 'cxr' : 'all');
+export const sectionOf = (value: string | undefined): Section =>
+  value === 'cxr' || value === 'referral' ? value : 'all';

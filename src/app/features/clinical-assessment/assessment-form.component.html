@@ -19,7 +19,7 @@
   <fieldset class="grid gap-4 sm:grid-cols-3">
     <legend class="mb-3 text-sm font-semibold">1. Header</legend>
     <z-form-field>
-      <label z-form-label for="assessmentDate">Assessment date</label>
+      <label z-form-label for="assessmentDate">Assessment date *</label>
       <input
         id="assessmentDate"
         type="date"
@@ -51,7 +51,7 @@
     <legend class="mb-1 text-sm font-semibold">2. Review of diagnostic evidence</legend>
 
     <z-form-field>
-      <z-form-label id="quality-label">Is the quality of CXR adequate?</z-form-label>
+      <z-form-label id="quality-label">Is the quality of CXR adequate? *</z-form-label>
       <z-radio-group
         class="flex flex-row gap-6"
         aria-labelledby="quality-label"
@@ -71,7 +71,7 @@
 
     @if (!qualityInadequate()) {
       <div formGroupName="interpretation">
-        <z-form-label>Clinical interpretation of CXR</z-form-label>
+        <z-form-label>Clinical interpretation of CXR *</z-form-label>
         <div class="mt-1">
           <app-assisted-textarea
             inputId="interpretationText"
@@ -89,21 +89,7 @@
 
     @if (!qualityInadequate()) {
       <z-form-field>
-        <label z-form-label for="notes">Clinical assessment notes</label>
-        <app-assisted-textarea
-          inputId="notes"
-          [control]="form.controls.notes"
-          [rows]="5"
-          [maxLength]="1000"
-          placeholder="Enter your assessment (min. 10 characters)"
-        />
-        @if (err('notes'); as e) {
-          <z-form-message zType="error">{{ e }}</z-form-message>
-        }
-      </z-form-field>
-
-      <z-form-field>
-        <label z-form-label for="outcome">Assessment outcome / prognosis</label>
+        <label z-form-label for="outcome">Assessment outcome / prognosis *</label>
         <z-select
           id="outcome"
           class="w-full"
@@ -123,7 +109,7 @@
 
       @if (outcomeValue() === 'inconclusive') {
         <z-form-field>
-          <z-form-label id="advice-label">Recommended advice</z-form-label>
+          <z-form-label id="advice-label">Recommended advice *</z-form-label>
           <div class="grid gap-2" role="group" aria-labelledby="advice-label">
             @for (a of adviceOptions; track a.value) {
               <z-checkbox
@@ -141,7 +127,7 @@
 
         @if (form.controls.advice.value.includes('other')) {
           <z-form-field>
-            <label z-form-label for="otherDetails">Advice other investigation details</label>
+            <label z-form-label for="otherDetails">Advice other investigation details *</label>
             <app-assisted-textarea
               inputId="otherDetails"
               [control]="form.controls.otherDetails"

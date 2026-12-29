@@ -46,14 +46,11 @@ describe('AssessmentFormComponent (PRD rules)', () => {
 
   afterEach(() => TestBed.inject(HttpTestingController).match(() => true));
 
-  it('requires interpretation, notes (>=10 chars) and outcome', () => {
+  it('requires interpretation and outcome', () => {
     setup(withCxr());
     expect(f().valid).toBeFalse();
     f().controls.interpretation.controls.options.setValue(['Consolidation']);
-    f().controls.notes.setValue('too short');
     f().controls.outcome.setValue('normal');
-    expect(f().controls.notes.errors?.['minlength']).toBeTruthy();
-    f().controls.notes.setValue('Long enough assessment notes.');
     expect(f().valid).toBeTrue();
   });
 
@@ -69,7 +66,7 @@ describe('AssessmentFormComponent (PRD rules)', () => {
     setup(withCxr());
     f().controls.cxrQualityAdequate.setValue(false);
     expect(f().controls.interpretation.disabled).toBeTrue();
-    expect(f().controls.notes.disabled).toBeTrue();
+    expect(f().controls.interpretation.controls.text.disabled).toBeTrue();
     expect(f().controls.outcome.disabled).toBeTrue();
     expect(f().controls.remarks.enabled).toBeTrue();
     expect(f().controls.remarks.value).toBe('');
@@ -82,7 +79,7 @@ describe('AssessmentFormComponent (PRD rules)', () => {
     f().controls.remarks.setValue('');
 
     f().controls.cxrQualityAdequate.setValue(true);
-    expect(f().controls.notes.enabled).toBeTrue();
+    expect(f().controls.interpretation.controls.text.enabled).toBeTrue();
     expect(f().controls.remarks.value).toBe('');
   });
 
@@ -106,8 +103,7 @@ describe('AssessmentFormComponent (PRD rules)', () => {
       assessmentDate: date,
       cxrQualityAdequate: true,
       interpretationOptions: [],
-      interpretationText: 'Seen',
-      notes,
+      interpretationText: notes,
       outcome: 'normal' as const,
       advice: [],
       otherInvestigationDetails: '',
@@ -131,7 +127,7 @@ describe('AssessmentFormComponent (PRD rules)', () => {
           version('1', false, '2026-11-20T10:00:00', 'Older notes here'),
         ],
       });
-      expect(f().controls.notes.value).toBe('Newest notes here');
+      expect(f().controls.interpretation.controls.text.value).toBe('Newest notes here');
       expect(f().controls.assessmentDate.value).toBe(new Date().toLocaleDateString('en-CA'));
       expect(cmp.version()?.id).toBe('2');
     });
@@ -146,7 +142,7 @@ describe('AssessmentFormComponent (PRD rules)', () => {
       });
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (cmp as any).selectVersion('1');
-      expect(f().controls.notes.value).toBe('Older notes here');
+      expect(f().controls.interpretation.controls.text.value).toBe('Older notes here');
       expect(cmp.version()?.id).toBe('1');
     });
   });
@@ -156,7 +152,7 @@ describe('AssessmentFormComponent (PRD rules)', () => {
     expect(f().controls.cxrQualityAdequate.enabled).toBeTrue();
     expect(f().controls.cxrQualityAdequate.value).toBeTrue();
     expect(f().controls.interpretation.enabled).toBeTrue();
-    expect(f().controls.notes.enabled).toBeTrue();
+    expect(f().controls.interpretation.controls.text.enabled).toBeTrue();
     expect(f().controls.outcome.enabled).toBeTrue();
     expect(fixture.nativeElement.textContent).not.toContain('CXR not available');
     f().controls.cxrQualityAdequate.setValue(false);
@@ -178,7 +174,6 @@ describe('AssessmentFormComponent (PRD rules)', () => {
             cxrQualityAdequate: true,
             interpretationOptions: [],
             interpretationText: '',
-            notes: '',
             outcome: null,
             advice: [],
             otherInvestigationDetails: '',
@@ -245,7 +240,7 @@ describe('AssessmentFormComponent (PRD rules)', () => {
     setup(withCxr());
     const spy = spyOn(cmp.submitted, 'emit');
     f().patchValue({
-      notes: 'Reviewed fully, normal CXR.',
+      interpretation: { text: 'Reviewed fully, normal CXR.' },
       outcome: 'inconclusive',
       advice: ['naat'],
     });
@@ -260,8 +255,8 @@ describe('AssessmentFormComponent (PRD rules)', () => {
 
   describe('drafts are saved only by the Save draft button', () => {
     const edit = (value: string) => {
-      f().controls.notes.setValue(value);
-      f().controls.notes.markAsDirty(); // what typing in the UI does
+      f().controls.interpretation.controls.text.setValue(value);
+      f().controls.interpretation.controls.text.markAsDirty(); // what typing in the UI does
     };
 
     it('does NOT save when fields change, however long the doctor waits', fakeAsync(() => {
@@ -280,7 +275,9 @@ describe('AssessmentFormComponent (PRD rules)', () => {
       edit('Cough for 3 weeks');
       cmp.onSaveDraft();
       expect(spy).toHaveBeenCalledTimes(1);
-      expect(spy).toHaveBeenCalledWith(jasmine.objectContaining({ notes: 'Cough for 3 weeks' }));
+      expect(spy).toHaveBeenCalledWith(
+        jasmine.objectContaining({ interpretationText: 'Cough for 3 weeks' }),
+      );
     });
 
     it('saves a half-filled form too (no validation)', () => {
@@ -306,7 +303,7 @@ describe('AssessmentFormComponent (PRD rules)', () => {
 
     it('editable: the fields are enabled', () => {
       setup(withCxr());
-      expect(f().controls.notes.enabled).toBeTrue();
+      expect(f().controls.interpretation.controls.text.enabled).toBeTrue();
     });
 
     it('not editable: every field is disabled', () => {
@@ -353,7 +350,7 @@ describe('AssessmentFormComponent (PRD rules)', () => {
       fixture.componentRef.setInput('editable', true);
       fixture.detectChanges();
       expect(f().controls.remarks.enabled).toBeTrue();
-      expect(f().controls.notes.disabled).toBeTrue(); // still off: quality is not adequate
+      expect(f().controls.interpretation.controls.text.disabled).toBeTrue(); // still off: quality is not adequate
       expect(f().controls.cxrQualityAdequate.enabled).toBeTrue();
     });
 
@@ -363,8 +360,7 @@ describe('AssessmentFormComponent (PRD rules)', () => {
         assessmentDate: '2026-11-27',
         cxrQualityAdequate: true,
         interpretationOptions: [],
-        interpretationText: 'Right upper zone opacity',
-        notes: 'Cough for 3 weeks',
+        interpretationText: 'Cough for 3 weeks',
         outcome: null,
         advice: [],
         otherInvestigationDetails: '',
@@ -378,7 +374,7 @@ describe('AssessmentFormComponent (PRD rules)', () => {
       fixture.componentRef.setInput('editable', false);
       fixture.detectChanges();
       cmp = fixture.componentInstance;
-      expect(f().controls.notes.value).toBe('Cough for 3 weeks');
+      expect(f().controls.interpretation.controls.text.value).toBe('Cough for 3 weeks');
       expect(f().disabled).toBeTrue();
     });
   });
@@ -393,8 +389,7 @@ describe('AssessmentFormComponent (PRD rules)', () => {
       assessmentDate: '2026-11-20',
       cxrQualityAdequate: true as boolean | null,
       interpretationOptions: [] as string[],
-      interpretationText: 'Right upper zone opacity',
-      notes: 'Cough for 3 weeks with night sweats',
+      interpretationText: 'Cough for 3 weeks with night sweats',
       outcome: 'abnormal-tb' as const,
       advice: [] as ('naat' | 'repeat-cxr' | 'refer-specialist' | 'other')[],
       otherInvestigationDetails: '',
@@ -415,8 +410,9 @@ describe('AssessmentFormComponent (PRD rules)', () => {
 
     it("shows that visit's values, read-only", () => {
       open();
-      expect(f().controls.interpretation.controls.text.value).toBe('Right upper zone opacity');
-      expect(f().controls.notes.value).toBe('Cough for 3 weeks with night sweats');
+      expect(f().controls.interpretation.controls.text.value).toBe(
+        'Cough for 3 weeks with night sweats',
+      );
       expect(f().controls.outcome.value).toBe('abnormal-tb');
       expect(f().controls.remarks.value).toBe('Start evaluation');
       expect(f().disabled).toBeTrue();
@@ -434,7 +430,6 @@ describe('AssessmentFormComponent (PRD rules)', () => {
       open({
         cxrQualityAdequate: false,
         remarks: 'Image blurred',
-        notes: '',
         interpretationText: '',
         outcome: undefined as never,
       });
@@ -451,10 +446,12 @@ describe('AssessmentFormComponent (PRD rules)', () => {
 
   it('keeps the form dirty when the doctor typed while a draft save was in flight', () => {
     setup(withCxr());
-    f().controls.notes.setValue('Notes at the time of the save press.');
-    f().controls.notes.markAsDirty();
+    f().controls.interpretation.controls.text.setValue('Notes at the time of the save press.');
+    f().controls.interpretation.controls.text.markAsDirty();
     cmp.onSaveDraft(); // payload (and snapshot) taken here
-    f().controls.notes.setValue('Notes at the time of the save press, plus more typed later.');
+    f().controls.interpretation.controls.text.setValue(
+      'Notes at the time of the save press, plus more typed later.',
+    );
     cmp.markSaved(); // the request succeeded
     expect(cmp.hasUnsavedChanges()).toBeTrue();
     expect(cmp.unsaved()).toBeTrue();
@@ -462,8 +459,8 @@ describe('AssessmentFormComponent (PRD rules)', () => {
 
   it('is clean after a save when nothing changed meanwhile', () => {
     setup(withCxr());
-    f().controls.notes.setValue('Notes at the time of the save press.');
-    f().controls.notes.markAsDirty();
+    f().controls.interpretation.controls.text.setValue('Notes at the time of the save press.');
+    f().controls.interpretation.controls.text.markAsDirty();
     cmp.onSaveDraft();
     cmp.markSaved();
     expect(cmp.hasUnsavedChanges()).toBeFalse();
@@ -477,7 +474,7 @@ describe('AssessmentFormComponent (PRD rules)', () => {
     expect(f().disabled).toBeTrue();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (cmp as any).syncState();
-    expect(f().controls.notes.disabled).toBeTrue();
+    expect(f().controls.interpretation.controls.text.disabled).toBeTrue();
     expect(f().controls.outcome.disabled).toBeTrue();
   });
 });

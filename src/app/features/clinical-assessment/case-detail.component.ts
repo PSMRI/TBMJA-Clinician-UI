@@ -49,7 +49,9 @@ import { AuthService } from '../../core/services/auth.service';
 import { ConfirmationService } from '../../core/services/confirmation.service';
 import { MaskNamePipe, MaskPhonePipe, maskName } from '../../shared/pipes/mask.pipes';
 import { CollapsibleSectionComponent } from '../../shared/components/collapsible-section.component';
+import { AssessmentFormBase } from './assessment-form.base';
 import { AssessmentFormComponent } from './assessment-form.component';
+import { StructuredAssessmentFormComponent } from './structured-assessment-form.component';
 import { describeResult, isCompleted, latestXrayExternalOrderId } from './assessment-api.mapper';
 import { DraftStatus } from './draft-status';
 import { annotationsFingerprint } from './document-format';
@@ -80,6 +82,7 @@ const shortDate = (iso: string): string =>
     ClinicalSummaryComponent,
     DiagnosticsComponent,
     AssessmentFormComponent,
+    StructuredAssessmentFormComponent,
     ZardButtonComponent,
     ZardFormImports,
     ZardSelectImports,
@@ -97,7 +100,10 @@ export class CaseDetailComponent implements HasUnsavedChanges {
   private readonly confirmation = inject(ConfirmationService);
   private readonly router = inject(Router);
   protected readonly auth = inject(AuthService);
-  protected readonly form = viewChild(AssessmentFormComponent);
+  /** Whichever of the two forms is shown. */
+  protected readonly form = viewChild<AssessmentFormBase>('assessmentForm');
+  /** The CXR Assessment card keeps its own form; the other cards use the coded one. */
+  protected readonly cxrForm = computed(() => sectionOf(this.section()) === 'cxr');
 
   protected readonly c = signal<Case | null>(null);
   protected readonly loadFailed = signal(false);
@@ -275,7 +281,13 @@ export class CaseDetailComponent implements HasUnsavedChanges {
   protected saveDraft(payload: AssessmentPayload): void {
     const c = this.c();
     const visitCode = this.selectedVisitCode();
-    if (!c || visitCode === null || this.saving() || this.submittedOk) return;
+    if (!c || this.saving() || this.submittedOk) return;
+    if (visitCode === null) {
+      const message = 'This beneficiary has no visit to save the draft against.';
+      this.draftStatus.set({ state: 'error', message });
+      toast.error(message);
+      return;
+    }
     this.draftSub?.unsubscribe();
     this.draftStatus.set({ state: 'saving' });
     // One Save draft stores everything: the assessment and the marks that changed (in the same body).

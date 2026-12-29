@@ -51,6 +51,10 @@ export function unwrap<T>(res: ApiResponse<T>): T {
   return res.data;
 }
 
+/** `?fromCXRAssessment=true` on a draft / submit made from the CXR Assessment card. */
+const sourceParams = (p: AssessmentPayload): Record<string, boolean> =>
+  p.fromCXRAssessment ? { fromCXRAssessment: true } : {};
+
 /** Whether the logged-in doctor may edit the assessment (returned by the review and draft calls). */
 @Injectable({ providedIn: 'root' })
 export class CasesService {
@@ -156,6 +160,7 @@ export class CasesService {
       .post<ApiResponse<unknown>>(
         `${this.assessmentUrl(caseID)}/draft`,
         toAssessmentBody(payload, visitCode, marks),
+        { params: sourceParams(payload) },
       )
       .pipe(map(unwrap));
   }
@@ -175,6 +180,7 @@ export class CasesService {
           ...toAssessmentBody(payload, visitCode, marks),
           ...(xrayExternalOrderID ? { xrayExternalOrderID } : {}),
         },
+        { params: sourceParams(payload) },
       )
       .pipe(map((res) => ({ ...unwrap(res), message: res.message ?? 'Assessment submitted' })));
   }

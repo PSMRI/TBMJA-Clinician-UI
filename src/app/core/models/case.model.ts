@@ -35,7 +35,18 @@ export type AreaType =
 /** Why the beneficiary was auto-listed (PRD "Listing Rules"). */
 export type ListingReason = 'cxr-abnormal-naat-negative' | 'cxr-not-possible' | 'child-3-14';
 
-export type Outcome = 'normal' | 'abnormal-tb' | 'abnormal-not-tb' | 'inconclusive';
+/** The CXR Assessment card's four outcomes. */
+export type CxrOutcome = 'normal' | 'abnormal-tb' | 'abnormal-not-tb' | 'inconclusive';
+/** The outcomes of the Clinical Assessment / Referrals form. */
+export type ClinicalOutcome =
+  | 'no-abnormality'
+  | 'pulmonary-tb'
+  | 'eptb'
+  | 'pulmonary-and-eptb'
+  | 'other-respiratory'
+  | 'other-non-respiratory'
+  | 'further-evaluation';
+export type Outcome = CxrOutcome | ClinicalOutcome;
 export type Advice = 'naat' | 'repeat-cxr' | 'refer-specialist' | 'other';
 
 export const OUTCOME_LABELS: Record<Outcome, string> = {
@@ -43,6 +54,13 @@ export const OUTCOME_LABELS: Record<Outcome, string> = {
   'abnormal-tb': 'Abnormal - Suggestive of TB',
   'abnormal-not-tb': 'Abnormal - Not Suggestive of TB',
   inconclusive: 'Assessment inconclusive / additional information required',
+  'no-abnormality': 'No significant clinical abnormality identified',
+  'pulmonary-tb': 'Pulmonary TB',
+  eptb: 'Extrapulmonary TB (EPTB)',
+  'pulmonary-and-eptb': 'Both pulmonary and extrapulmonary TB',
+  'other-respiratory': 'Other respiratory condition',
+  'other-non-respiratory': 'Other non-respiratory condition',
+  'further-evaluation': 'Further evaluation required / Diagnosis inconclusive',
 };
 
 export const ADVICE_LABELS: Record<Advice, string> = {
@@ -418,13 +436,24 @@ export interface ApiAssessmentDraft {
   cxrAvailable: boolean;
   cxrQualityAdequate: boolean | null;
   cxrInterpretation: string | null;
-  clinicalNotes: string | null;
+  /** JSON-encoded string array of finding codes. */
+  cxrInterpretationCategories?: string | null;
+  /** JSON-encoded object: finding code -> sub-option codes. */
+  cxrInterpretationSubOptions?: string | null;
+  /** Free text of the OTHER_FINDINGS category. */
+  cxrOtherFindings?: string | null;
+  severityGrade?: string | null;
+  abnormalityLocations?: string[] | null;
+  abnormalityLocationOtherSites?: string | null;
+  outcomeSubConditions?: string[] | null;
+  otherNonRespiratoryCondition?: string | null;
   /** NORMAL | SUGGESTIVE_OF_TB | NOT_SUGGESTIVE_OF_TB | INCONCLUSIVE */
   outcome: string | null;
   adviceNaat: boolean;
   adviceRepeatCxr: boolean;
   adviceReferHigherCentre: boolean;
   adviceOtherInvestigations: boolean;
+  adviceNone?: boolean | null;
   otherInvestigationDetails: string | null;
   remarks: string | null;
   resultingStatus: string | null;
@@ -751,13 +780,31 @@ export interface CxrAnnotationRequest {
   annotations: Pick<ImageAnnotation, 'id' | 'tool' | 'comment' | 'shape'>[];
 }
 
+/** The coded fields of the Clinical Assessment / Referrals form. */
+export interface StructuredFindings {
+  categories: string[];
+  /** Finding code -> selected sub-option codes. */
+  subOptions: Record<string, string[]>;
+  otherFindings: string;
+  severityGrade: string;
+  locations: string[];
+  otherSites: string;
+  subConditions: string[];
+  otherNonRespiratory: string;
+  /** "None" was ticked under Recommended advice. */
+  adviceNone?: boolean;
+}
+
 export interface AssessmentPayload {
+  /** Present for the Clinical Assessment / Referrals form; absent for the CXR form. */
+  findings?: StructuredFindings;
+  /** Set by the CXR Assessment card's form. */
+  fromCXRAssessment?: true;
   /** yyyy-mm-dd */
   assessmentDate: string;
   cxrQualityAdequate: boolean | null;
   interpretationOptions: string[];
   interpretationText: string;
-  notes: string;
   outcome: Outcome | null;
   advice: Advice[];
   otherInvestigationDetails: string;

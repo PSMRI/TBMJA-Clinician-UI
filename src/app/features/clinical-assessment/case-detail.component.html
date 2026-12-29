@@ -113,12 +113,23 @@
           <!-- The form is rebuilt per visit so it starts from that visit's saved draft. -->
           @if (x.status === 'pending') {
             @for (v of [selectedVisitCode()]; track v) {
-              <app-assessment-form
-                [case]="x"
-                (submitted)="submit($event)"
-                (saveDraft)="saveDraft($event)"
-                (closed)="closeForm()"
-              />
+              @if (cxrForm()) {
+                <app-assessment-form
+                  #assessmentForm
+                  [case]="x"
+                  (submitted)="submit($event)"
+                  (saveDraft)="saveDraft($event)"
+                  (closed)="closeForm()"
+                />
+              } @else {
+                <app-structured-assessment-form
+                  #assessmentForm
+                  [case]="x"
+                  (submitted)="submit($event)"
+                  (saveDraft)="saveDraft($event)"
+                  (closed)="closeForm()"
+                />
+              }
             }
           }
 
@@ -135,7 +146,11 @@
             }
             <!-- Shows the newest saved assessment; a dropdown picks another one. -->
             @for (id of [latest.id]; track id) {
-              <app-assessment-form [case]="x" [editable]="false" />
+              @if (cxrForm()) {
+                <app-assessment-form #assessmentForm [case]="x" [editable]="false" />
+              } @else {
+                <app-structured-assessment-form #assessmentForm [case]="x" [editable]="false" />
+              }
             }
           }
         }

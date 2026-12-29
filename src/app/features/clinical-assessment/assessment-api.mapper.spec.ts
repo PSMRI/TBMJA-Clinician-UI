@@ -36,7 +36,6 @@ const base: AssessmentPayload = {
   cxrQualityAdequate: true,
   interpretationOptions: [],
   interpretationText: '',
-  notes: '',
   outcome: null,
   advice: [],
   otherInvestigationDetails: '',
@@ -47,12 +46,11 @@ const toAssessmentBody = (x: AssessmentPayload) => buildBody(x, VISIT);
 const p = (over: Partial<AssessmentPayload>): AssessmentPayload => ({ ...base, ...over });
 
 describe('toAssessmentBody - the three documented shapes', () => {
-  it('(a) clear outcome: interpretation, notes, outcome, remarks', () => {
+  it('(a) clear outcome: interpretation, outcome, remarks', () => {
     expect(
       toAssessmentBody(
         p({
           interpretationText: 'Right upper zone opacity, suggestive of TB',
-          notes: 'Cough for 3 weeks with weight loss and night sweats',
           outcome: 'abnormal-tb',
           remarks: 'Start evaluation for treatment',
         }),
@@ -62,21 +60,19 @@ describe('toAssessmentBody - the three documented shapes', () => {
       assessmentDate: '2026-11-27',
       cxrQualityAdequate: true,
       cxrInterpretation: 'Right upper zone opacity, suggestive of TB',
-      clinicalNotes: 'Cough for 3 weeks with weight loss and night sweats',
       outcome: 'SUGGESTIVE_OF_TB',
       remarks: 'Start evaluation for treatment',
     });
   });
 
-  it('(b) inconclusive: advice + details, and NO remarks key', () => {
+  it('(b) inconclusive: advice + details, and remarks', () => {
     const body = toAssessmentBody(
       p({
         interpretationText: 'Hazy shadow, not clear',
-        notes: 'Symptoms present but X-ray not conclusive',
         outcome: 'inconclusive',
         advice: ['naat', 'other'],
         otherInvestigationDetails: 'CBC and ESR',
-        remarks: 'this must not be sent',
+        remarks: 'Review in two weeks',
       }),
     );
     expect(body).toEqual({
@@ -84,12 +80,11 @@ describe('toAssessmentBody - the three documented shapes', () => {
       assessmentDate: '2026-11-27',
       cxrQualityAdequate: true,
       cxrInterpretation: 'Hazy shadow, not clear',
-      clinicalNotes: 'Symptoms present but X-ray not conclusive',
       outcome: 'INCONCLUSIVE',
       advice: ['NAAT', 'OTHER_INVESTIGATIONS'],
       otherInvestigationDetails: 'CBC and ESR',
+      remarks: 'Review in two weeks',
     });
-    expect('remarks' in body).toBeFalse();
   });
 
   it('(b) leaves out the details when "other" is not among the advice', () => {
@@ -108,7 +103,6 @@ describe('toAssessmentBody - the three documented shapes', () => {
           remarks: 'Image blurred',
           // stale values from before the doctor switched to "No" must not leak through
           interpretationText: 'old',
-          notes: 'old',
           outcome: 'normal',
         }),
       ),
@@ -138,17 +132,12 @@ describe('toAssessmentBody - drafts (whatever is filled in so far)', () => {
     });
   });
 
-  it('matches the draft sample: date, quality, interpretation, notes', () => {
-    expect(
-      toAssessmentBody(
-        p({ interpretationText: 'Right upper zone opacity', notes: 'Cough for 3 weeks' }),
-      ),
-    ).toEqual({
+  it('matches the draft sample: date, quality, interpretation', () => {
+    expect(toAssessmentBody(p({ interpretationText: 'Right upper zone opacity' }))).toEqual({
       visitCode: VISIT,
       assessmentDate: '2026-11-27',
       cxrQualityAdequate: true,
       cxrInterpretation: 'Right upper zone opacity',
-      clinicalNotes: 'Cough for 3 weeks',
     });
   });
 
@@ -157,7 +146,7 @@ describe('toAssessmentBody - drafts (whatever is filled in so far)', () => {
   });
 
   it('trims text and drops blank values', () => {
-    const b = toAssessmentBody(p({ notes: '   ', remarks: '  ', interpretationText: ' x ' }));
+    const b = toAssessmentBody(p({ remarks: '  ', interpretationText: ' x ' }));
     expect(b).toEqual({
       visitCode: VISIT,
       assessmentDate: '2026-11-27',

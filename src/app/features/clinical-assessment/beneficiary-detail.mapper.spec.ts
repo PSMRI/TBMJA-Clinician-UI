@@ -606,7 +606,6 @@ describe('review lock and saved assessments', () => {
     cxrAvailable: true,
     cxrQualityAdequate: true,
     cxrInterpretation: 'Right upper zone opacity',
-    clinicalNotes: 'Cough for 3 weeks',
     outcome: 'INCONCLUSIVE',
     adviceNaat: true,
     adviceRepeatCxr: false,
@@ -643,17 +642,17 @@ describe('review lock and saved assessments', () => {
       ...draft,
       assessmentID: 20,
       lastSavedAt: '2026-12-01T09:00:00',
-      clinicalNotes: 'older',
+      cxrInterpretation: 'older',
     };
     const newer = {
       ...draft,
       assessmentID: 21,
       lastSavedAt: undefined,
       assessmentDate: '2026-12-02',
-      clinicalNotes: 'newer',
+      cxrInterpretation: 'newer',
     };
     const c = toCase(REAL, {}, [older as never, newer as never]);
-    expect(c.draft?.notes).toBe('newer');
+    expect(c.draft?.interpretationText).toBe('newer');
     expect(c.assessmentVersions[0].id).toBe('21');
   });
 
@@ -665,7 +664,6 @@ describe('review lock and saved assessments', () => {
       cxrQualityAdequate: true,
       interpretationOptions: [],
       interpretationText: 'Right upper zone opacity',
-      notes: 'Cough for 3 weeks',
       outcome: 'inconclusive',
       advice: ['naat', 'other'],
       otherInvestigationDetails: 'CBC and ESR',
@@ -728,7 +726,7 @@ describe('review lock and saved assessments', () => {
       [draft, v2, v1],
     );
     expect(c.assessments.map((a) => a.visitNo)).toEqual([1, 2]);
-    expect(c.draft?.notes).toBe('Cough for 3 weeks');
+    expect(c.draft?.interpretationText).toBe('Right upper zone opacity');
     expect(c.hasDraft).toBeTrue();
   });
 });
@@ -902,7 +900,6 @@ describe('stored marks from the assessments call', () => {
       cxrAvailable: true,
       cxrQualityAdequate: true,
       cxrInterpretation: null,
-      clinicalNotes: null,
       outcome: null,
       adviceNaat: false,
       adviceRepeatCxr: false,

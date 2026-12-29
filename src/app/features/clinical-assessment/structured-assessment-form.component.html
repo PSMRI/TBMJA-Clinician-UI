@@ -1,0 +1,384 @@
+<form class="grid gap-6" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  @if (versions().length > 1) {
+    <z-form-field>
+      <z-form-label id="version-label">Assessment</z-form-label>
+      <z-select
+        class="w-full sm:w-96"
+        aria-labelledby="version-label"
+        [zValue]="version()?.id ?? ''"
+        (zSelectionChange)="selectVersion($any($event))"
+      >
+        @for (o of versionOptions(); track o.value) {
+          <z-select-item [zValue]="o.value">{{ o.label }}</z-select-item>
+        }
+      </z-select>
+    </z-form-field>
+  }
+
+  <!-- Section 1: Header -->
+  <fieldset class="grid gap-4 sm:grid-cols-3">
+    <legend class="mb-3 text-sm font-semibold">1. Header</legend>
+    <z-form-field>
+      <label z-form-label for="assessmentDate">Assessment date *</label>
+      <input
+        id="assessmentDate"
+        type="date"
+        z-input
+        class="w-full"
+        formControlName="assessmentDate"
+        [max]="today"
+        [min]="minDate()"
+        [attr.aria-invalid]="!!err('assessmentDate')"
+      />
+      @if (err('assessmentDate'); as e) {
+        <z-form-message zType="error">{{ e }}</z-form-message>
+      }
+    </z-form-field>
+    @if (specialist(); as by) {
+      <z-form-field>
+        <z-form-label>Clinical specialist</z-form-label>
+        <p class="rounded-md bg-muted px-3 py-2 text-sm">{{ by.name }}</p>
+      </z-form-field>
+      <z-form-field>
+        <z-form-label>Specialist type</z-form-label>
+        <p class="rounded-md bg-muted px-3 py-2 text-sm">{{ by.type }}</p>
+      </z-form-field>
+    }
+  </fieldset>
+
+  <!-- Section 2: Review of diagnostic evidence -->
+  <fieldset class="grid gap-5">
+    <legend class="mb-1 text-sm font-semibold">2. Review of diagnostic evidence</legend>
+
+    @if (legacyInterpretation(); as text) {
+      <div class="rounded-md border bg-muted/50 p-3 text-sm">
+        <p class="text-xs text-muted-foreground">Clinical interpretation of CXR (earlier format)</p>
+        <p class="whitespace-pre-line">{{ text }}</p>
+      </div>
+    }
+
+    <z-form-field>
+      <z-form-label id="quality-label">Is the quality of CXR adequate? *</z-form-label>
+      <z-radio-group
+        class="flex flex-row gap-6"
+        aria-labelledby="quality-label"
+        formControlName="cxrQualityAdequate"
+      >
+        <z-radio [value]="true">Yes</z-radio>
+        <z-radio [value]="false">No</z-radio>
+      </z-radio-group>
+      @if (qualityInadequate()) {
+        <p
+          class="mt-2 rounded-md bg-(--warning-subtle) px-3 py-2 text-sm text-(--warning-emphasis)"
+        >
+          Only Remarks can be entered. On submit this case moves to Pending &gt; Re-review.
+        </p>
+      }
+    </z-form-field>
+
+    @if (!qualityInadequate()) {
+      <z-form-field>
+        <label z-form-label for="categories">Chest X-Ray interpretations *</label>
+        <div class="relative min-w-0">
+          <z-select
+            id="categories"
+            class="w-full [&_button]:justify-end [&_button>span]:hidden"
+            formControlName="categories"
+            [zMultiple]="true"
+            zPlaceholder="Select"
+            [zDisabled]="form.controls.categories.disabled"
+          >
+            @for (o of findings; track o.value) {
+              <z-select-item [zValue]="o.value">{{ o.label }}</z-select-item>
+            }
+          </z-select>
+          <app-chip-line
+            class="absolute inset-y-0 right-9 left-3"
+            [class.opacity-50]="!editable()"
+            placeholder="Select"
+            [labels]="labelsOf(v().categories, findings)"
+          />
+        </div>
+        @if (err('categories'); as e) {
+          <z-form-message zType="error">{{ e }}</z-form-message>
+        }
+      </z-form-field>
+
+      @if (selectedFindings().length) {
+        <ul class="ml-3 grid gap-3 border-l-2 pl-4" aria-label="Selected findings">
+          @for (x of selectedFindings(); track x.value) {
+            <li class="grid items-start gap-2 sm:grid-cols-2 sm:gap-4">
+              <div
+                class="flex min-h-9 items-center justify-between gap-2 rounded-md border bg-muted/50 py-1 pr-1 pl-3"
+              >
+                <span class="text-sm font-medium"
+                  >{{ x.label }}{{ x.value === 'OTHER_FINDINGS' ? ' *' : '' }}</span
+                >
+                @if (!form.controls.categories.disabled) {
+                  <button
+                    type="button"
+                    class="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
+                    [attr.aria-label]="'Remove ' + x.label"
+                    (click)="removeFinding(x.value)"
+                  >
+                    <ng-icon name="lucideX" aria-hidden="true" />
+                  </button>
+                }
+              </div>
+              @if (x.subOptions.length) {
+                <div class="relative min-w-0">
+                  <z-select
+                    class="w-full [&_button]:justify-end [&_button>span]:hidden"
+                    [attr.aria-label]="x.label + ' options'"
+                    [zMultiple]="true"
+                    zPlaceholder="Select options"
+                    [zDisabled]="form.controls.subOptions.disabled"
+                    [zValue]="subOptionsOf(x.value)"
+                    (zSelectionChange)="setSubOptions(x.value, $any($event))"
+                  >
+                    @for (o of x.subOptions; track o.value) {
+                      <z-select-item [zValue]="o.value">{{ o.label }}</z-select-item>
+                    }
+                  </z-select>
+                  <app-chip-line
+                    class="absolute inset-y-0 right-9 left-3"
+                    [class.opacity-50]="!editable()"
+                    placeholder="Select options"
+                    [labels]="labelsOf(subOptionsOf(x.value), x.subOptions)"
+                  />
+                </div>
+              } @else if (x.value === 'OTHER_FINDINGS') {
+                <div class="min-w-0">
+                  <label class="sr-only" for="otherFindings">Other findings *</label>
+                  <app-assisted-textarea
+                    inputId="otherFindings"
+                    placeholder="Describe the other findings"
+                    [control]="form.controls.otherFindings"
+                    [rows]="3"
+                    [maxLength]="1500"
+                  />
+                  @if (err('otherFindings'); as e) {
+                    <z-form-message zType="error">{{ e }}</z-form-message>
+                  }
+                </div>
+              }
+            </li>
+          }
+        </ul>
+      }
+
+      <z-form-field>
+        <label z-form-label for="locations"
+          >Location of abnormality
+          <span class="font-normal text-muted-foreground">(optional)</span></label
+        >
+        <div class="relative min-w-0">
+          <z-select
+            id="locations"
+            class="w-full [&_button]:justify-end [&_button>span]:hidden"
+            formControlName="locations"
+            [zMultiple]="true"
+            zPlaceholder="Select"
+            [zDisabled]="form.controls.locations.disabled"
+          >
+            @for (o of locationOptions; track o.value) {
+              <z-select-item [zValue]="o.value">{{ o.label }}</z-select-item>
+            }
+          </z-select>
+          <app-chip-line
+            class="absolute inset-y-0 right-9 left-3"
+            [class.opacity-50]="!editable()"
+            placeholder="Select"
+            [labels]="labelsOf(v().locations, locationOptions)"
+          />
+        </div>
+        @if (err('locations'); as e) {
+          <z-form-message zType="error">{{ e }}</z-form-message>
+        }
+      </z-form-field>
+
+      @if (v().locations.includes('OTHER_SITES')) {
+        <div class="ml-3 border-l-2 pl-4">
+          <div class="grid items-start gap-2 sm:grid-cols-2 sm:gap-4">
+            <div
+              class="flex min-h-9 items-center justify-between gap-2 rounded-md border bg-muted/50 py-1 pr-1 pl-3"
+            >
+              <label class="text-sm font-medium" for="otherSites">Other sites *</label>
+              @if (!form.controls.locations.disabled) {
+                <button
+                  type="button"
+                  class="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
+                  aria-label="Remove Other sites"
+                  (click)="removeOtherSites()"
+                >
+                  <ng-icon name="lucideX" aria-hidden="true" />
+                </button>
+              }
+            </div>
+            <div class="min-w-0">
+              <input
+                id="otherSites"
+                z-input
+                class="w-full"
+                formControlName="otherSites"
+                maxlength="100"
+                placeholder="Describe the other sites"
+              />
+              <p class="mt-1 text-right text-xs text-muted-foreground">
+                {{ v().otherSites.length }}/100
+              </p>
+              @if (err('otherSites'); as e) {
+                <z-form-message zType="error">{{ e }}</z-form-message>
+              }
+            </div>
+          </div>
+        </div>
+      }
+
+      <z-form-field>
+        <label z-form-label for="outcome">Assessment outcome / prognosis *</label>
+        <z-select
+          id="outcome"
+          class="w-full"
+          formControlName="outcome"
+          zPlaceholder="Select outcome"
+          [zDisabled]="form.controls.outcome.disabled"
+        >
+          @for (o of outcomes(); track o.value) {
+            <z-select-item [zValue]="o.value">{{ o.label }}</z-select-item>
+          }
+        </z-select>
+        @if (err('outcome'); as e) {
+          <z-form-message zType="error">{{ e }}</z-form-message>
+        }
+      </z-form-field>
+
+      @if (subConditionOptions().length) {
+        <div class="ml-3 border-l-2 pl-4">
+          <div class="grid items-start gap-2 sm:grid-cols-2 sm:gap-4">
+            <div class="flex min-h-9 items-center rounded-md border bg-muted/50 px-3 py-1">
+              <label class="text-sm font-medium" for="subConditions">Sub-conditions *</label>
+            </div>
+            <div class="min-w-0">
+              <div class="relative min-w-0">
+                <z-select
+                  id="subConditions"
+                  class="w-full [&_button]:justify-end [&_button>span]:hidden"
+                  formControlName="subConditions"
+                  [zMultiple]="true"
+                  zPlaceholder="Select"
+                  [zDisabled]="form.controls.subConditions.disabled"
+                >
+                  @for (o of subConditionOptions(); track o.value) {
+                    <z-select-item [zValue]="o.value">{{ o.label }}</z-select-item>
+                  }
+                </z-select>
+                <app-chip-line
+                  class="absolute inset-y-0 right-9 left-3"
+                  [class.opacity-50]="!editable()"
+                  placeholder="Select"
+                  [labels]="labelsOf(v().subConditions, subConditionOptions())"
+                />
+              </div>
+              @if (err('subConditions'); as e) {
+                <z-form-message zType="error">{{ e }}</z-form-message>
+              }
+            </div>
+          </div>
+        </div>
+      }
+
+      @if (v().outcome === 'other-non-respiratory') {
+        <div class="ml-3 border-l-2 pl-4">
+          <div class="grid items-start gap-2 sm:grid-cols-2 sm:gap-4">
+            <div class="flex min-h-9 items-center rounded-md border bg-muted/50 px-3 py-1">
+              <label class="text-sm font-medium" for="otherNonRespiratory"
+                >Other non-respiratory conditions *</label
+              >
+            </div>
+            <div class="min-w-0">
+              <app-assisted-textarea
+                inputId="otherNonRespiratory"
+                [control]="form.controls.otherNonRespiratory"
+                [rows]="4"
+                [maxLength]="1000"
+              />
+              @if (err('otherNonRespiratory'); as e) {
+                <z-form-message zType="error">{{ e }}</z-form-message>
+              }
+            </div>
+          </div>
+        </div>
+      }
+
+      <z-form-field>
+        <z-form-label id="advice-label"
+          >Recommended advice
+          <span class="font-normal text-muted-foreground">(optional)</span></z-form-label
+        >
+        <div class="grid gap-2" role="group" aria-labelledby="advice-label">
+          @for (a of adviceOptions; track a.value) {
+            <z-checkbox
+              [disabled]="!editable()"
+              [zChecked]="v().advice.includes(a.value)"
+              (zCheckedChange)="toggleAdvice(a.value)"
+              >{{ a.label }}</z-checkbox
+            >
+          }
+          <z-checkbox
+            [disabled]="!editable()"
+            [zChecked]="v().adviceNone"
+            (zCheckedChange)="toggleNone()"
+            >None</z-checkbox
+          >
+        </div>
+      </z-form-field>
+
+      @if (v().advice.includes('other')) {
+        <z-form-field>
+          <label z-form-label for="otherDetails">Advice other investigation details *</label>
+          <app-assisted-textarea
+            inputId="otherDetails"
+            [control]="form.controls.otherDetails"
+            [rows]="2"
+            [maxLength]="200"
+          />
+          @if (err('otherDetails'); as e) {
+            <z-form-message zType="error">{{ e }}</z-form-message>
+          }
+        </z-form-field>
+      }
+
+      <z-form-field>
+        <label z-form-label for="severityGrade"
+          >Severity grade <span class="font-normal text-muted-foreground">(optional)</span></label
+        >
+        <input
+          id="severityGrade"
+          z-input
+          class="w-full"
+          formControlName="severityGrade"
+          maxlength="100"
+        />
+        @if (err('severityGrade'); as e) {
+          <z-form-message zType="error">{{ e }}</z-form-message>
+        }
+      </z-form-field>
+    }
+
+    <z-form-field>
+      <label z-form-label for="remarks"
+        >Remarks / notes <span class="font-normal text-muted-foreground">(optional)</span></label
+      >
+      <app-assisted-textarea
+        inputId="remarks"
+        [control]="form.controls.remarks"
+        [rows]="2"
+        [maxLength]="200"
+      />
+      @if (err('remarks'); as e) {
+        <z-form-message zType="error">{{ e }}</z-form-message>
+      }
+    </z-form-field>
+  </fieldset>
+</form>

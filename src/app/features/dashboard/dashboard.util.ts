@@ -19,7 +19,9 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see https://www.gnu.org/licenses/.
  */
-import { Advice, Outcome } from '../../core/models/case.model';
+import { Advice, ClinicalOutcome, CxrOutcome } from '../../core/models/case.model';
+import { OUTCOME_TO_API } from '../clinical-assessment/assessment-api.mapper';
+import { CLINICAL_OUTCOMES, CXR_FINDINGS } from '../clinical-assessment/assessment-options';
 
 /** Time Period options; each is turned into whole days (fromDate..toDate, both included). */
 export type Period = 'today' | '7d' | '30d' | 'month';
@@ -67,7 +69,7 @@ export interface VillageOption {
 export interface Breakdown {
   sex: { male: number; female: number; transgender: number; unknown: number };
   age: { children: number; adults: number; elderly: number; unknown: number };
-  /** Filled by the API only for referred, assessed and outcomes. */
+  /** Filled by the API only for some indicators (null otherwise). */
   pregnant: { yes: number; no: number };
 }
 
@@ -78,15 +80,24 @@ export interface Indicator {
   breakdown: Breakdown;
 }
 
+/** A recommended advice row; "None" is an answer of its own, not one of the form's advice values. */
+export type DashboardAdvice = Advice | 'none';
+
 export interface DashboardData {
   referred: Indicator;
   assessed: Indicator;
   pendingInitial: Indicator;
   pendingReReview: Indicator;
-  outcomes: ({ outcome: Outcome } & Indicator)[];
+  /** Assessment outcome / prognosis: the Clinical Assessment form's seven options. */
+  outcomes: ({ outcome: ClinicalOutcome } & Indicator)[];
+  /** The CXR Assessment card's four outcomes. */
+  cxrResults: ({ outcome: CxrOutcome } & Indicator)[];
+  cxrAbnormalities: ({ category: string; label: string } & Indicator)[];
+  /** Free text, so the rows are whatever was entered. */
+  severityGrades: ({ grade: string } & Indicator)[];
   cxrReviewed: { reviewed: number; available: number; pct: number | null };
   anyAdvice: Indicator;
-  advice: ({ advice: Advice } & Indicator)[];
+  advice: ({ advice: DashboardAdvice } & Indicator)[];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -166,20 +177,16 @@ export function toIndicator(raw: unknown): Indicator {
   };
 }
 
-const OUTCOME_KEYS: Record<Outcome, string[]> = {
-  normal: ['NORMAL'],
-  'abnormal-tb': ['SUGGESTIVE_OF_TB'],
-  'abnormal-not-tb': ['NOT_SUGGESTIVE_OF_TB'],
-  inconclusive: ['INCONCLUSIVE'],
-};
-const ADVICE_KEYS: Record<Advice, string[]> = {
+const CXR_RESULTS: CxrOutcome[] = ['normal', 'abnormal-tb', 'abnormal-not-tb', 'inconclusive'];
+const ADVICE_KEYS: Record<DashboardAdvice, string[]> = {
   naat: ['NAAT'],
   'repeat-cxr': ['REPEAT_CXR', 'REPEAT_XRAY', 'repeatCxr'],
   'refer-specialist': ['REFER_HIGHER_CENTRE', 'REFER_HIGHER_CENTER', 'referHigherCentre'],
   other: ['OTHER_INVESTIGATIONS', 'otherInvestigations'],
+  none: ['NONE'],
 };
 
-/** Finds one entry of a keyed object or of a list of `{outcome|advice|name|key: ...}` rows. */
+/** Finds one entry of a keyed object or of a list of `{outcome|advice|category|...: ...}` rows. */
 function entry(raw: unknown, names: string[]): unknown {
   const norm = (x: unknown) =>
     String(x)
@@ -189,13 +196,20 @@ function entry(raw: unknown, names: string[]): unknown {
   if (Array.isArray(raw)) {
     return raw.find((r) => {
       const o = obj(r);
-      const label = pick(o, 'outcome', 'advice', 'name', 'key', 'type', 'code');
+      const label = pick(o, 'outcome', 'advice', 'category', 'name', 'key', 'type', 'code');
       return label !== undefined && wanted.includes(norm(label));
     });
   }
   const o = obj(raw);
   const hit = o && Object.keys(o).find((k) => wanted.includes(norm(k)));
   return hit ? o[hit] : undefined;
+}
+
+function toSeverityGrades(raw: unknown): DashboardData['severityGrades'] {
+  return (Array.isArray(raw) ? raw : []).flatMap((row) => {
+    const grade = pick(obj(row), 'grade');
+    return typeof grade === 'string' && grade ? [{ grade, ...toIndicator(row) }] : [];
+  });
 }
 
 export function toDashboard(raw: unknown): DashboardData {
@@ -210,10 +224,20 @@ export function toDashboard(raw: unknown): DashboardData {
     assessed: toIndicator(pick(d, 'assessed')),
     pendingInitial: toIndicator(pick(d, 'pendingInitial')),
     pendingReReview: toIndicator(pick(d, 'pendingReReview')),
-    outcomes: (Object.keys(OUTCOME_KEYS) as Outcome[]).map((outcome) => ({
+    outcomes: CLINICAL_OUTCOMES.map((outcome) => ({
       outcome,
-      ...toIndicator(entry(pick(d, 'outcomes'), OUTCOME_KEYS[outcome])),
+      ...toIndicator(entry(pick(d, 'outcomes'), [OUTCOME_TO_API[outcome]])),
     })),
+    cxrResults: CXR_RESULTS.map((outcome) => ({
+      outcome,
+      ...toIndicator(entry(pick(d, 'cxrAssessmentResults'), [OUTCOME_TO_API[outcome]])),
+    })),
+    cxrAbnormalities: CXR_FINDINGS.map(({ value, label }) => ({
+      category: value,
+      label,
+      ...toIndicator(entry(pick(d, 'cxrAbnormalities'), [value])),
+    })),
+    severityGrades: toSeverityGrades(pick(d, 'severityGrades')),
     cxrReviewed: {
       reviewed,
       available,
@@ -225,7 +249,7 @@ export function toDashboard(raw: unknown): DashboardData {
         ) ?? (available ? Math.round((reviewed / available) * 1000) / 10 : null),
     },
     anyAdvice: toIndicator(pick(d, 'anyAdvice')),
-    advice: (Object.keys(ADVICE_KEYS) as Advice[]).map((advice) => ({
+    advice: (Object.keys(ADVICE_KEYS) as DashboardAdvice[]).map((advice) => ({
       advice,
       ...toIndicator(entry(pick(d, 'advice'), ADVICE_KEYS[advice])),
     })),

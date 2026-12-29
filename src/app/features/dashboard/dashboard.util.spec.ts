@@ -41,7 +41,7 @@ describe('dashboard mapping (real response shape)', () => {
       assessed: { total: cell(4, 40), breakdown: bd() },
       pendingInitial: { total: cell(5), breakdown: bd(null) },
       pendingReReview: { total: cell(1), breakdown: bd(null) },
-      outcomes: [{ outcome: 'NORMAL', cases: { total: cell(3, 75), breakdown: bd() } }],
+      cxrAssessmentResults: [{ outcome: 'NORMAL', cases: { total: cell(3, 75), breakdown: bd() } }],
       cxrImagesReviewed: { imagesAvailable: 8, reviewed: cell(2, 25) },
       anyAdvice: { total: cell(2, 20), breakdown: bd(null) },
       advice: [{ advice: 'REPEAT_CXR', cases: { total: cell(1, 10), breakdown: bd(null) } }],
@@ -53,12 +53,34 @@ describe('dashboard mapping (real response shape)', () => {
     expect(d.assessed.breakdown.sex).toEqual({ male: 1, female: 2, transgender: 0, unknown: 1 });
     expect(d.assessed.breakdown.age.adults).toBe(2);
     expect(d.pendingInitial.breakdown.pregnant).toEqual({ yes: 0, no: 0 });
-    expect(d.outcomes.find((o) => o.outcome === 'normal')?.n).toBe(3);
-    expect(d.outcomes.find((o) => o.outcome === 'normal')?.pct).toBe(75);
-    expect(d.outcomes.find((o) => o.outcome === 'inconclusive')?.n).toBe(0);
+    expect(d.cxrResults.find((o) => o.outcome === 'normal')?.n).toBe(3);
+    expect(d.cxrResults.find((o) => o.outcome === 'normal')?.pct).toBe(75);
+    expect(d.cxrResults.find((o) => o.outcome === 'inconclusive')?.n).toBe(0);
     expect(d.cxrReviewed).toEqual({ reviewed: 2, available: 8, pct: 25 });
     expect(d.advice.find((a) => a.advice === 'repeat-cxr')?.pct).toBe(10);
     expect(d.advice.find((a) => a.advice === 'naat')?.n).toBe(0);
+  });
+
+  it('maps the outcomes, abnormalities, severity grades and "None" advice', () => {
+    const row = (n: number) => ({ total: cell(n, 50), breakdown: bd(null) });
+    const d = toDashboard({
+      outcomes: [{ outcome: 'EPTB', cases: row(2) }],
+      cxrAbnormalities: [{ category: 'CAVITARY_LESIONS', cases: row(3) }],
+      severityGrades: [
+        { grade: 'Moderate', cases: row(2) },
+        { grade: 'Severe', cases: row(1) },
+      ],
+      advice: [{ advice: 'NONE', cases: row(4) }],
+    });
+    expect(d.outcomes.length).toBe(7);
+    expect(d.outcomes.find((o) => o.outcome === 'eptb')?.n).toBe(2);
+    expect(d.cxrAbnormalities.length).toBe(12);
+    expect(d.cxrAbnormalities.find((a) => a.category === 'CAVITARY_LESIONS')?.n).toBe(3);
+    expect(d.severityGrades.map((g) => [g.grade, g.n])).toEqual([
+      ['Moderate', 2],
+      ['Severe', 1],
+    ]);
+    expect(d.advice.find((a) => a.advice === 'none')?.n).toBe(4);
   });
 
   it('handles an empty response', () => {

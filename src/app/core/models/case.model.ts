@@ -499,7 +499,7 @@ export interface ApiVital {
   bloodGlucoseRandom: number | null;
   bloodGlucose2hrPp?: number | null;
   diabeticStatus?: string | null;
-  spo2?: string | null;
+  spo2?: string | number | null;
   hemoglobin?: number | null;
 }
 
@@ -672,9 +672,11 @@ export interface ClinicalSummary {
   bmi?: number;
   temperatureF?: number;
   pulse?: number;
+  spo2?: number;
   systolic?: number;
   diastolic?: number;
   randomBloodSugar?: number;
+  haemoglobin?: number;
   chiefComplaints: ChiefComplaint[];
   /** Only symptoms/history answered "Yes" at screening (PRD). Empty => "Asymptomatic". */
   tbSymptoms: string[];

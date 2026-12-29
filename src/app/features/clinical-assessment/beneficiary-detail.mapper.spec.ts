@@ -207,10 +207,10 @@ describe('toCase (real beneficiary response)', () => {
   it('builds the clinical summary from the latest screening', () => {
     expect(c.summary.tbSymptoms).toEqual([]); // every flag is false / null -> asymptomatic
     expect(c.summary.riskFactors).toEqual([
-      'Pregnancy',
       'Contact of known TB patients',
       'COPD',
       'COVID recovered patients',
+      'Pregnancy',
     ]);
     expect(c.summary.hivStatus).toBe('Positive');
     expect(c.summary.tbScreeningDate).toBe('2026-09-18T00:00:00');
@@ -359,6 +359,31 @@ describe('Clinical Summary field mapping', () => {
       bloodGlucoseRandom: null,
     };
     expect(withData({ vitals: [v] }).temperatureF).toBe(99.1);
+  });
+
+  it('SpO2 and haemoglobin come from vitals[0], and are undefined (a dash) when null or absent', () => {
+    const v = {
+      temperature: null,
+      pulseRate: null,
+      systolicBp: null,
+      diastolicBp: null,
+      bloodGlucoseRandom: null,
+    };
+    const s = withData({ vitals: [{ ...v, spo2: '98', hemoglobin: 12.5 }] });
+    expect([s.spo2, s.haemoglobin]).toEqual([98, 12.5]);
+    for (const vitals of [[], [{ ...v, spo2: null, hemoglobin: null }]]) {
+      const none = withData({ vitals });
+      expect([none.spo2, none.haemoglobin]).toEqual([undefined, undefined]);
+    }
+  });
+
+  it('lists risk factors alphabetically', () => {
+    const screening = { ...REAL.screenings[0], keyPopulationRiskFactors: 'Smoker, COPD, Alcohol' };
+    expect(withData({ screenings: [screening] }).riskFactors).toEqual([
+      'Alcohol',
+      'COPD',
+      'Smoker',
+    ]);
   });
 
   it('pulse, BP and random sugar come from generalExaminations[0] ...', () => {
@@ -510,7 +535,7 @@ describe('Clinical Summary field mapping', () => {
       screenings: [none],
       generalExaminations: [{ ...EXAM, keyPopulationRiskFactors: 'Smoker, DIABETES, ' }],
     });
-    expect(fromExam.riskFactors).toEqual(['Smoker', 'Diabetes']);
+    expect(fromExam.riskFactors).toEqual(['Diabetes', 'Smoker']);
     const fromJson = withData({
       screenings: [{ ...none, keyPopulationRiskFactors: '["NOT_APPLICABLE"]' }],
       generalExaminations: [{ ...EXAM, keyPopulationRiskFactors: '["COPD","NOT_APPLICABLE"]' }],

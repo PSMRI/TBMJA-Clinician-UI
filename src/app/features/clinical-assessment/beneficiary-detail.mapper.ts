@@ -258,6 +258,11 @@ const SIGNS: readonly [SignKey & keyof ApiGeneralExamination, string][] = [
 
 const num = (v: number | null | undefined): number | undefined =>
   typeof v === 'number' ? v : undefined;
+/** A number the API may also send as text ("98"); undefined when it is null, blank or not a number. */
+const numeric = (v: string | number | null | undefined): number | undefined => {
+  const n = Number(clean(v) ?? NaN);
+  return Number.isFinite(n) ? n : undefined;
+};
 const clean = (v: string | number | null | undefined): string | undefined =>
   v === null || v === undefined ? undefined : String(v).trim() || undefined;
 
@@ -319,7 +324,7 @@ function buildComplaints(d: ApiBeneficiaryDetail): ChiefComplaint[] {
 /**
  * Clinical Summary, field by field (the first element of each list is the current record):
  *  - weight / height / BMI      anthropometry[0]
- *  - temperature                vitals[0]
+ *  - temperature, SpO2, Hb      vitals[0]
  *  - pulse, BP, random sugar    generalExaminations[0], else vitals[0]
  *  - chief complaint / drugs    opdVisits[] and opdNotes[]
  *  - TB symptoms                screenings[0] flags that are true
@@ -358,13 +363,15 @@ function buildSummary(d: ApiBeneficiaryDetail): ClinicalSummary {
     bmi: num(body?.bmi),
     temperatureF: num(vital?.temperature),
     pulse: num(exam?.pulseRate) ?? num(vital?.pulseRate),
+    spo2: numeric(vital?.spo2),
     systolic: num(exam?.systolicBp) ?? num(vital?.systolicBp),
     diastolic: num(exam?.diastolicBp) ?? num(vital?.diastolicBp),
     randomBloodSugar: num(exam?.randomBloodSugar) ?? num(vital?.bloodGlucoseRandom),
+    haemoglobin: numeric(vital?.hemoglobin),
     chiefComplaints: buildComplaints(d),
     tbSymptoms: symptoms,
     clinicalSigns: signs,
-    riskFactors: unique(risks),
+    riskFactors: unique(risks).sort((a, b) => a.localeCompare(b)),
     hivStatus: humanize(screening?.hivStatus) ?? humanize(exam?.hivStatus) ?? 'Unknown',
     // Field notes have no source in the documented response yet.
     fieldNotes: [],

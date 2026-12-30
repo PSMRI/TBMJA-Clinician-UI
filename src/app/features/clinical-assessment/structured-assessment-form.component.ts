@@ -24,6 +24,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import {
   AbstractControl,
   FormControl,
+  FormRecord,
   ReactiveFormsModule,
   ValidationErrors,
   Validators,
@@ -101,8 +102,16 @@ export class StructuredAssessmentFormComponent extends AssessmentFormBase {
       [notBlank, Validators.maxLength(1500), Validators.pattern(REMARKS_PATTERN)],
     ],
     severityGrade: ['', Validators.maxLength(100)],
-    locations: [[] as string[]],
-    otherSites: ['', [notBlank, Validators.maxLength(100)]],
+    locations: this.fb.control<Record<string, string[]>>({}),
+    // One text per finding, enabled while that finding has "Other sites" among its locations.
+    otherSites: new FormRecord(
+      Object.fromEntries(
+        CXR_FINDINGS.map((x) => [
+          x.value,
+          this.fb.control('', [notBlank, Validators.maxLength(100)]),
+        ]),
+      ),
+    ),
     outcome: [null as Outcome | null, Validators.required],
     subConditions: [[] as string[], Validators.required],
     otherNonRespiratory: ['', [notBlank, Validators.minLength(10), Validators.maxLength(1000)]],
@@ -128,6 +137,15 @@ export class StructuredAssessmentFormComponent extends AssessmentFormBase {
     return this.version()?.payload.interpretationText ?? '';
   }
 
+  /** Locations of an older assessment, saved before they belonged to a finding (read-only). */
+  protected earlierLocations(): string {
+    const e = this.version()?.payload.findings?.earlierLocations;
+    if (!e) return '';
+    return [this.labelsOf(e.locations, this.locationOptions).join(', '), e.otherSites]
+      .filter(Boolean)
+      .join(' — ');
+  }
+
   /** The new outcomes; a read-only older assessment also lists the outcome it was saved with. */
   protected outcomes(): { value: Outcome; label: string }[] {
     const saved = this.form.controls.outcome.value;
@@ -147,20 +165,16 @@ export class StructuredAssessmentFormComponent extends AssessmentFormBase {
 
   /** The row's cross: unselects the finding and forgets what was chosen under it. */
   protected removeFinding(code: string): void {
-    const { categories, subOptions, otherFindings } = this.form.controls;
-    const rest = { ...subOptions.value };
-    delete rest[code];
-    subOptions.setValue(rest);
+    const { categories, subOptions, locations, otherSites, otherFindings } = this.form.controls;
+    for (const control of [subOptions, locations]) {
+      const rest = { ...control.value };
+      delete rest[code];
+      control.setValue(rest);
+    }
+    otherSites.controls[code].setValue('');
     if (code === 'OTHER_FINDINGS') otherFindings.setValue('');
     categories.setValue((categories.value ?? []).filter((x) => x !== code));
     categories.markAsDirty();
-  }
-
-  protected removeOtherSites(): void {
-    const { locations, otherSites } = this.form.controls;
-    otherSites.setValue('');
-    locations.setValue((locations.value ?? []).filter((x) => x !== 'OTHER_SITES'));
-    locations.markAsDirty();
   }
 
   protected labelsOf(values: string[] | null, options: Option[]): string[] {
@@ -175,6 +189,25 @@ export class StructuredAssessmentFormComponent extends AssessmentFormBase {
     const control = this.form.controls.subOptions;
     control.setValue({ ...control.value, [code]: values });
     control.markAsDirty();
+  }
+
+  protected locationsOf(code: string): string[] {
+    return (this.v().locations as Partial<Record<string, string[]>>)[code] ?? [];
+  }
+
+  protected setLocations(code: string, values: string[]): void {
+    const control = this.form.controls.locations;
+    control.setValue({ ...control.value, [code]: values });
+    control.markAsDirty();
+  }
+
+  /** The cross on a finding's Other sites: unselects it and clears the text. */
+  protected removeOtherSites(code: string): void {
+    this.form.controls.otherSites.controls[code].setValue('');
+    this.setLocations(
+      code,
+      this.locationsOf(code).filter((x) => x !== 'OTHER_SITES'),
+    );
   }
 
   /** "None" and the other advice options exclude each other. */
@@ -226,8 +259,11 @@ export class StructuredAssessmentFormComponent extends AssessmentFormBase {
       subOptions: x?.subOptions ?? {},
       otherFindings: x?.otherFindings ?? '',
       severityGrade: x?.severityGrade ?? '',
-      locations: x?.locations ?? [],
-      otherSites: x?.otherSites ?? '',
+      locations: x?.locations ?? {},
+      // Every finding, so nothing is left over from the previously shown version.
+      otherSites: Object.fromEntries(
+        CXR_FINDINGS.map((o) => [o.value, x?.otherSites[o.value] ?? '']),
+      ),
       // An editable form offers only the new outcomes.
       outcome:
         !this.editable() || CLINICAL_OUTCOMES.some((o) => o === draft.outcome)
@@ -256,7 +292,11 @@ export class StructuredAssessmentFormComponent extends AssessmentFormBase {
     this.toggleEnabled(f.subOptions, canAssess);
     this.toggleEnabled(f.otherFindings, canAssess && f.categories.value.includes('OTHER_FINDINGS'));
     this.toggleEnabled(f.locations, canAssess);
-    this.toggleEnabled(f.otherSites, canAssess && f.locations.value.includes('OTHER_SITES'));
+    for (const [code, control] of Object.entries(f.otherSites.controls)) {
+      const wanted =
+        f.categories.value.includes(code) && !!f.locations.value[code]?.includes('OTHER_SITES');
+      this.toggleEnabled(control, canAssess && wanted);
+    }
     this.toggleEnabled(f.severityGrade, canAssess);
     this.toggleEnabled(f.outcome, canAssess);
     const subs = this.subConditionOptions();
@@ -282,8 +322,12 @@ export class StructuredAssessmentFormComponent extends AssessmentFormBase {
       subOptions: f.subOptions.enabled ? f.subOptions.value : {},
       otherFindings: text(f.otherFindings),
       severityGrade: text(f.severityGrade),
-      locations: list(f.locations),
-      otherSites: text(f.otherSites),
+      locations: f.locations.enabled ? f.locations.value : {},
+      otherSites: Object.fromEntries(
+        Object.entries(f.otherSites.controls)
+          .filter(([, c]) => c.enabled)
+          .map(([code, c]) => [code, c.value.trim()]),
+      ),
       subConditions: list(f.subConditions),
       otherNonRespiratory: text(f.otherNonRespiratory),
       adviceNone: f.adviceNone.enabled && f.adviceNone.value,

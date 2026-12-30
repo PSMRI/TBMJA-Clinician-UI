@@ -104,10 +104,21 @@
         }
       </z-form-field>
 
+      @if (earlierLocations(); as text) {
+        <div class="rounded-md border bg-muted/50 p-3 text-sm">
+          <p class="text-xs text-muted-foreground">
+            Location of abnormality (earlier format){{
+              editable() ? ' - please select it under each finding' : ''
+            }}
+          </p>
+          <p>{{ text }}</p>
+        </div>
+      }
+
       @if (selectedFindings().length) {
         <ul class="ml-3 grid gap-3 border-l-2 pl-4" aria-label="Selected findings">
           @for (x of selectedFindings(); track x.value) {
-            <li class="grid items-start gap-2 sm:grid-cols-2 sm:gap-4">
+            <li class="grid items-start gap-2 md:grid-cols-3 md:gap-4">
               <div
                 class="flex min-h-9 items-center justify-between gap-2 rounded-md border bg-muted/50 py-1 pr-1 pl-3"
               >
@@ -125,30 +136,32 @@
                   </button>
                 }
               </div>
-              @if (x.subOptions.length) {
-                <div class="relative min-w-0">
-                  <z-select
-                    class="w-full [&_button]:justify-end [&_button>span]:hidden"
-                    [attr.aria-label]="x.label + ' options'"
-                    [zMultiple]="true"
-                    zPlaceholder="Select options"
-                    [zDisabled]="form.controls.subOptions.disabled"
-                    [zValue]="subOptionsOf(x.value)"
-                    (zSelectionChange)="setSubOptions(x.value, $any($event))"
-                  >
-                    @for (o of x.subOptions; track o.value) {
-                      <z-select-item [zValue]="o.value">{{ o.label }}</z-select-item>
-                    }
-                  </z-select>
-                  <app-chip-line
-                    class="absolute inset-y-0 right-9 left-3"
-                    [class.opacity-50]="!editable()"
-                    placeholder="Select options"
-                    [labels]="labelsOf(subOptionsOf(x.value), x.subOptions)"
-                  />
-                </div>
-              } @else if (x.value === 'OTHER_FINDINGS') {
-                <div class="min-w-0">
+
+              <!-- Column 2: sub-options or the free text; empty for findings that have neither. -->
+              <div class="min-w-0">
+                @if (x.subOptions.length) {
+                  <div class="relative min-w-0">
+                    <z-select
+                      class="sub-options w-full [&_button]:justify-end [&_button>span]:hidden"
+                      [attr.aria-label]="x.label + ' options'"
+                      [zMultiple]="true"
+                      zPlaceholder="Select options"
+                      [zDisabled]="form.controls.subOptions.disabled"
+                      [zValue]="subOptionsOf(x.value)"
+                      (zSelectionChange)="setSubOptions(x.value, $any($event))"
+                    >
+                      @for (o of x.subOptions; track o.value) {
+                        <z-select-item [zValue]="o.value">{{ o.label }}</z-select-item>
+                      }
+                    </z-select>
+                    <app-chip-line
+                      class="absolute inset-y-0 right-9 left-3"
+                      [class.opacity-50]="!editable()"
+                      placeholder="Select options"
+                      [labels]="labelsOf(subOptionsOf(x.value), x.subOptions)"
+                    />
+                  </div>
+                } @else if (x.value === 'OTHER_FINDINGS') {
                   <label class="sr-only" for="otherFindings">Other findings *</label>
                   <app-assisted-textarea
                     inputId="otherFindings"
@@ -160,79 +173,68 @@
                   @if (err('otherFindings'); as e) {
                     <z-form-message zType="error">{{ e }}</z-form-message>
                   }
+                }
+              </div>
+
+              <!-- Column 3: where this finding is. -->
+              <div class="grid min-w-0 gap-2">
+                <div class="relative min-w-0">
+                  <z-select
+                    class="locations w-full [&_button]:justify-end [&_button>span]:hidden"
+                    [attr.aria-label]="x.label + ' location of abnormality'"
+                    [zMultiple]="true"
+                    zPlaceholder="Select location (optional)"
+                    [zDisabled]="form.controls.locations.disabled"
+                    [zValue]="locationsOf(x.value)"
+                    (zSelectionChange)="setLocations(x.value, $any($event))"
+                  >
+                    @for (o of locationOptions; track o.value) {
+                      <z-select-item [zValue]="o.value">{{ o.label }}</z-select-item>
+                    }
+                  </z-select>
+                  <app-chip-line
+                    class="absolute inset-y-0 right-9 left-3"
+                    [class.opacity-50]="!editable()"
+                    placeholder="Select location (optional)"
+                    [labels]="labelsOf(locationsOf(x.value), locationOptions)"
+                  />
                 </div>
-              }
+
+                @if (locationsOf(x.value).includes('OTHER_SITES')) {
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1">
+                      <input
+                        [id]="'otherSites-' + x.value"
+                        z-input
+                        class="w-full"
+                        [formControl]="form.controls.otherSites.controls[x.value]"
+                        maxlength="100"
+                        placeholder="Describe the other sites *"
+                        [attr.aria-label]="x.label + ' other sites'"
+                      />
+                      @if (!form.controls.locations.disabled) {
+                        <button
+                          type="button"
+                          class="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
+                          [attr.aria-label]="'Remove Other sites of ' + x.label"
+                          (click)="removeOtherSites(x.value)"
+                        >
+                          <ng-icon name="lucideX" aria-hidden="true" />
+                        </button>
+                      }
+                    </div>
+                    <p class="mt-1 text-right text-xs text-muted-foreground">
+                      {{ v().otherSites[x.value]?.length ?? 0 }}/100
+                    </p>
+                    @if (err('otherSites.' + x.value); as e) {
+                      <z-form-message zType="error">{{ e }}</z-form-message>
+                    }
+                  </div>
+                }
+              </div>
             </li>
           }
         </ul>
-      }
-
-      <z-form-field>
-        <label z-form-label for="locations"
-          >Location of abnormality
-          <span class="font-normal text-muted-foreground">(optional)</span></label
-        >
-        <div class="relative min-w-0">
-          <z-select
-            id="locations"
-            class="w-full [&_button]:justify-end [&_button>span]:hidden"
-            formControlName="locations"
-            [zMultiple]="true"
-            zPlaceholder="Select"
-            [zDisabled]="form.controls.locations.disabled"
-          >
-            @for (o of locationOptions; track o.value) {
-              <z-select-item [zValue]="o.value">{{ o.label }}</z-select-item>
-            }
-          </z-select>
-          <app-chip-line
-            class="absolute inset-y-0 right-9 left-3"
-            [class.opacity-50]="!editable()"
-            placeholder="Select"
-            [labels]="labelsOf(v().locations, locationOptions)"
-          />
-        </div>
-        @if (err('locations'); as e) {
-          <z-form-message zType="error">{{ e }}</z-form-message>
-        }
-      </z-form-field>
-
-      @if (v().locations.includes('OTHER_SITES')) {
-        <div class="ml-3 border-l-2 pl-4">
-          <div class="grid items-start gap-2 sm:grid-cols-2 sm:gap-4">
-            <div
-              class="flex min-h-9 items-center justify-between gap-2 rounded-md border bg-muted/50 py-1 pr-1 pl-3"
-            >
-              <label class="text-sm font-medium" for="otherSites">Other sites *</label>
-              @if (!form.controls.locations.disabled) {
-                <button
-                  type="button"
-                  class="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
-                  aria-label="Remove Other sites"
-                  (click)="removeOtherSites()"
-                >
-                  <ng-icon name="lucideX" aria-hidden="true" />
-                </button>
-              }
-            </div>
-            <div class="min-w-0">
-              <input
-                id="otherSites"
-                z-input
-                class="w-full"
-                formControlName="otherSites"
-                maxlength="100"
-                placeholder="Describe the other sites"
-              />
-              <p class="mt-1 text-right text-xs text-muted-foreground">
-                {{ v().otherSites.length }}/100
-              </p>
-              @if (err('otherSites'); as e) {
-                <z-form-message zType="error">{{ e }}</z-form-message>
-              }
-            </div>
-          </div>
-        </div>
       }
 
       <z-form-field>

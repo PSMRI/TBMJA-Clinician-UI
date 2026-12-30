@@ -88,8 +88,12 @@ describe('StructuredAssessmentFormComponent', () => {
     });
     f().otherFindings.setValue('Mild blunting of right costophrenic angle');
     f().severityGrade.setValue('Moderate');
-    f().locations.setValue(['RIGHT_UPPER_ZONE', 'OTHER_SITES']);
-    f().otherSites.setValue('Thoracic spine');
+    f().locations.setValue({
+      LUNG_OPACITIES: ['RIGHT_UPPER_ZONE', 'OTHER_SITES'],
+      CAVITARY_LESIONS: ['LEFT_UPPER_ZONE'],
+      LUCENCY: ['HEART'],
+    });
+    f().otherSites.controls['LUNG_OPACITIES'].setValue('Right apical segment');
     f().outcome.setValue('eptb');
     f().subConditions.setValue(['EPTB_PLEURAL', 'EPTB_LYMPH_NODE']);
     f().remarks.setValue('Start EPTB work-up');
@@ -103,6 +107,13 @@ describe('StructuredAssessmentFormComponent', () => {
     expect(JSON.parse(body.cxrInterpretationSubOptions!)).toEqual({
       LUNG_OPACITIES: ['NODULAR_OPACITY'],
       CAVITARY_LESIONS: ['SINGLE_CAVITY'],
+      abnormalityLocation: {
+        LUNG_OPACITIES: ['RIGHT_UPPER_ZONE', 'OTHER_SITES'],
+        CAVITARY_LESIONS: ['LEFT_UPPER_ZONE'],
+      },
+    });
+    expect(JSON.parse(body.abnormalityLocationOtherSites!)).toEqual({
+      LUNG_OPACITIES: 'Right apical segment',
     });
     expect(body.cxrOtherFindings).toBe('Mild blunting of right costophrenic angle');
     expect(body).toEqual(
@@ -110,8 +121,6 @@ describe('StructuredAssessmentFormComponent', () => {
         visitCode: 10,
         cxrQualityAdequate: true,
         severityGrade: 'Moderate',
-        abnormalityLocations: ['RIGHT_UPPER_ZONE', 'OTHER_SITES'],
-        abnormalityLocationOtherSites: 'Thoracic spine',
         outcome: 'EPTB',
         outcomeSubConditions: ['EPTB_PLEURAL', 'EPTB_LYMPH_NODE'],
         remarks: 'Start EPTB work-up',
@@ -134,12 +143,12 @@ describe('StructuredAssessmentFormComponent', () => {
     expect(f().otherNonRespiratory.errors?.['minlength']).toBeTruthy();
 
     f().categories.setValue(['OTHER_FINDINGS']);
-    f().locations.setValue(['OTHER_SITES']);
+    f().locations.setValue({ OTHER_FINDINGS: ['OTHER_SITES'] });
+    const sites = f().otherSites.controls['OTHER_FINDINGS'];
     expect(f().otherFindings.errors?.['required']).toBeTruthy();
-    expect(f().otherSites.errors?.['required']).toBeTruthy();
+    expect(sites.errors?.['required']).toBeTruthy();
     f().categories.setValue([]);
-    f().locations.setValue([]);
-    expect(f().otherFindings.disabled && f().otherSites.disabled).toBeTrue();
+    expect(f().otherFindings.disabled && sites.disabled).toBeTrue();
   });
 
   it('"None" and the other advice options exclude each other; "other" needs details', () => {
@@ -190,7 +199,7 @@ describe('StructuredAssessmentFormComponent', () => {
     setup();
     pick('#categories', 'Cavitary lesions');
     pick('#categories', 'Lung Opacities');
-    pick('li:first-child z-select', 'Nodular opacity');
+    pick('li:first-child z-select.sub-options', 'Nodular opacity');
     expect(f().categories.value).toEqual(['CAVITARY_LESIONS', 'LUNG_OPACITIES']);
     expect(Object.values(f().subOptions.value!).flat()).toEqual(['NODULAR_OPACITY']);
   });
@@ -199,10 +208,11 @@ describe('StructuredAssessmentFormComponent', () => {
     setup();
     pick('#categories', 'Lung Opacities');
     pick('#categories', 'Calcification / fibro-calcific changes');
-    pick('li:first-child z-select', 'Nodular opacity');
+    pick('li:first-child z-select.sub-options', 'Nodular opacity');
     const rows = () => [...el().querySelectorAll('li')];
     expect(rows().length).toBe(2);
-    expect(rows()[1].querySelector('z-select')).toBeNull();
+    expect(rows()[1].querySelector('z-select.sub-options')).toBeNull();
+    expect(rows()[1].querySelector('z-select.locations')).not.toBeNull();
 
     el().querySelector<HTMLButtonElement>('[aria-label="Remove Lung Opacities"]')!.click();
     fixture.detectChanges();
@@ -214,26 +224,45 @@ describe('StructuredAssessmentFormComponent', () => {
 
   it('the cross on Other sites unselects it and clears the text', () => {
     setup();
-    f().locations.setValue(['HEART', 'OTHER_SITES']);
-    f().otherSites.setValue('Thoracic spine');
+    f().categories.setValue(['CALCIFICATION']);
+    f().locations.setValue({ CALCIFICATION: ['HEART', 'OTHER_SITES'] });
+    f().otherSites.controls['CALCIFICATION'].setValue('Thoracic spine');
     fixture.detectChanges();
-    el().querySelector<HTMLButtonElement>('[aria-label="Remove Other sites"]')!.click();
+    el()
+      .querySelector<HTMLButtonElement>('[aria-label^="Remove Other sites of Calcification"]')!
+      .click();
     fixture.detectChanges();
-    expect(f().locations.value).toEqual(['HEART']);
-    expect(f().otherSites.value).toBe('');
-    expect(el().querySelector('#otherSites')).toBeNull();
+    expect(f().locations.value).toEqual({ CALCIFICATION: ['HEART'] });
+    expect(f().otherSites.controls['CALCIFICATION'].value).toBe('');
+    expect(el().querySelector('#otherSites-CALCIFICATION')).toBeNull();
+  });
+
+  it('shows the locations of an older record, which belong to no finding', () => {
+    const saved = {
+      assessmentDate: '2026-12-29',
+      abnormalityLocations: ['HEART'],
+      abnormalityLocationOtherSites: 'Thoracic spine',
+    } as ApiAssessmentDraft;
+    const payload = assessmentToPayload(saved);
+    expect(payload.findings!.earlierLocations).toEqual({
+      locations: ['HEART'],
+      otherSites: 'Thoracic spine',
+    });
   });
 
   it('reloads a saved assessment as the API returns it', () => {
+    const saved =
+      '{"LUNG_OPACITIES":["NODULAR_OPACITY"],' +
+      '"abnormalityLocation":{"LUNG_OPACITIES":["HEART","OTHER_SITES"]}}';
     const payload = assessmentToPayload({
       assessmentDate: '2026-11-20',
       cxrQualityAdequate: true,
       cxrInterpretation: null,
       cxrInterpretationCategories: '["LUNG_OPACITIES","OTHER_FINDINGS"]',
-      cxrInterpretationSubOptions: '{"LUNG_OPACITIES":["NODULAR_OPACITY"]}',
+      cxrInterpretationSubOptions: saved,
       cxrOtherFindings: 'Blunted angle',
       severityGrade: 'Mild',
-      abnormalityLocations: ['HEART'],
+      abnormalityLocationOtherSites: '{"LUNG_OPACITIES":"Apex"}',
       outcome: 'OTHER_RESPIRATORY',
       outcomeSubConditions: ['RESP_ASTHMA'],
       adviceNaat: true,
@@ -243,7 +272,8 @@ describe('StructuredAssessmentFormComponent', () => {
     expect(f().otherFindings.value).toBe('Blunted angle');
     expect(f().subConditions.value).toEqual(['RESP_ASTHMA']);
     expect(f().advice.value).toEqual(['naat']);
-    expect(submitBody().cxrInterpretationSubOptions).toBe('{"LUNG_OPACITIES":["NODULAR_OPACITY"]}');
+    expect(f().otherSites.controls['LUNG_OPACITIES'].value).toBe('Apex');
+    expect(submitBody().cxrInterpretationSubOptions).toBe(saved);
     expect(submitBody().cxrOtherFindings).toBe('Blunted angle');
   });
 

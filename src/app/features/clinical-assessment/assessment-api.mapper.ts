@@ -87,7 +87,6 @@ export interface AssessmentBody {
   cxrInterpretationSubOptions?: string;
   cxrOtherFindings?: string;
   severityGrade?: string;
-  abnormalityLocations?: string[];
   abnormalityLocationOtherSites?: string;
   outcome?: ApiOutcome;
   outcomeSubConditions?: string[];
@@ -188,9 +187,20 @@ function structuredFields(
 ): AssessmentBody {
   if (f.categories.length) {
     body.cxrInterpretationCategories = JSON.stringify(f.categories);
-    const details: Record<string, string[]> = {};
+    const details: Record<string, unknown> = {};
+    const locations: Record<string, string[]> = {};
+    const otherSites: Record<string, string> = {};
     for (const code of f.categories) {
       if (f.subOptions[code]?.length) details[code] = f.subOptions[code];
+      if (!f.locations[code]?.length) continue;
+      locations[code] = f.locations[code];
+      if (locations[code].includes('OTHER_SITES') && f.otherSites[code]) {
+        otherSites[code] = f.otherSites[code];
+      }
+    }
+    if (Object.keys(locations).length) details[LOCATION_KEY] = locations;
+    if (Object.keys(otherSites).length) {
+      body.abnormalityLocationOtherSites = JSON.stringify(otherSites);
     }
     if (Object.keys(details).length) body.cxrInterpretationSubOptions = JSON.stringify(details);
     if (f.categories.includes('OTHER_FINDINGS') && f.otherFindings) {
@@ -198,8 +208,6 @@ function structuredFields(
     }
   }
   if (f.severityGrade) body.severityGrade = f.severityGrade;
-  if (f.locations.length) body.abnormalityLocations = f.locations;
-  if (f.otherSites) body.abnormalityLocationOtherSites = f.otherSites;
   if (p.outcome) body.outcome = OUTCOME_TO_API[p.outcome];
   if (f.subConditions.length) body.outcomeSubConditions = f.subConditions;
   if (f.otherNonRespiratory) body.otherNonRespiratoryCondition = f.otherNonRespiratory;
@@ -212,6 +220,9 @@ function structuredFields(
   return body;
 }
 
+/** Key of the per-finding locations inside `cxrInterpretationSubOptions`. */
+const LOCATION_KEY = 'abnormalityLocation';
+
 const parseJson = (raw: string | null | undefined): unknown => {
   try {
     return raw ? JSON.parse(raw) : null;
@@ -222,20 +233,39 @@ const parseJson = (raw: string | null | undefined): unknown => {
 const strings = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
 
+const record = (v: unknown): Record<string, unknown> =>
+  v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+const stringLists = (v: unknown): Record<string, string[]> =>
+  Object.fromEntries(
+    Object.entries(record(v))
+      .filter(([, x]) => Array.isArray(x))
+      .map(([k, x]) => [k, strings(x)]),
+  );
+
 /** The coded fields of a saved assessment; undefined when it has none (CXR form, older records). */
 function findingsFromApi(a: ApiAssessmentDraft): StructuredFindings | undefined {
-  const details = (parseJson(a.cxrInterpretationSubOptions) ?? {}) as Record<string, unknown>;
+  const { [LOCATION_KEY]: locationsRaw, ...details } = record(
+    parseJson(a.cxrInterpretationSubOptions),
+  );
+  const locations = stringLists(locationsRaw);
+  const rawSites = a.abnormalityLocationOtherSites ?? '';
+  const parsedSites = record(parseJson(rawSites));
+  const otherSites = Object.fromEntries(
+    Object.entries(parsedSites).filter((x): x is [string, string] => typeof x[1] === 'string'),
+  );
+  // Older records: one flat list and plain text, not tied to any finding.
+  const earlier = {
+    locations: Object.keys(locations).length ? [] : [...(a.abnormalityLocations ?? [])],
+    otherSites: Object.keys(parsedSites).length ? '' : rawSites,
+  };
   const f: StructuredFindings = {
     categories: strings(parseJson(a.cxrInterpretationCategories)),
-    subOptions: Object.fromEntries(
-      Object.entries(details)
-        .filter(([, v]) => Array.isArray(v))
-        .map(([k, v]) => [k, strings(v)]),
-    ),
+    subOptions: stringLists(details),
     otherFindings: a.cxrOtherFindings ?? '',
     severityGrade: a.severityGrade ?? '',
-    locations: [...(a.abnormalityLocations ?? [])],
-    otherSites: a.abnormalityLocationOtherSites ?? '',
+    locations,
+    otherSites,
+    ...(earlier.locations.length || earlier.otherSites ? { earlierLocations: earlier } : {}),
     subConditions: [...(a.outcomeSubConditions ?? [])],
     otherNonRespiratory: a.otherNonRespiratoryCondition ?? '',
     ...(a.adviceNone ? { adviceNone: true } : {}),

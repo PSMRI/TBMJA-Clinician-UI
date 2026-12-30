@@ -438,12 +438,14 @@ export interface ApiAssessmentDraft {
   cxrInterpretation: string | null;
   /** JSON-encoded string array of finding codes. */
   cxrInterpretationCategories?: string | null;
-  /** JSON-encoded object: finding code -> sub-option codes. */
+  /** JSON-encoded object: finding code -> sub-option codes, plus `abnormalityLocation`. */
   cxrInterpretationSubOptions?: string | null;
   /** Free text of the OTHER_FINDINGS category. */
   cxrOtherFindings?: string | null;
   severityGrade?: string | null;
+  /** Only on older records; locations are now inside `cxrInterpretationSubOptions`. */
   abnormalityLocations?: string[] | null;
+  /** JSON-encoded object: finding code -> text of its other sites. */
   abnormalityLocationOtherSites?: string | null;
   outcomeSubConditions?: string[] | null;
   otherNonRespiratoryCondition?: string | null;
@@ -787,8 +789,12 @@ export interface StructuredFindings {
   subOptions: Record<string, string[]>;
   otherFindings: string;
   severityGrade: string;
-  locations: string[];
-  otherSites: string;
+  /** Finding code -> location codes of that finding. */
+  locations: Record<string, string[]>;
+  /** Finding code -> text for its OTHER_SITES location. */
+  otherSites: Record<string, string>;
+  /** Read only: locations saved before they belonged to a finding. */
+  earlierLocations?: { locations: string[]; otherSites: string };
   subConditions: string[];
   otherNonRespiratory: string;
   /** "None" was ticked under Recommended advice. */

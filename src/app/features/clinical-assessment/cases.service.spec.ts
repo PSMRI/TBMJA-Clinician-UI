@@ -45,6 +45,7 @@ describe('CasesService.counts', () => {
       total: 57,
       pending: 57,
       pendingInitial: 57,
+      referHc: 0,
       pendingReReview: 0,
       reReviewWithNewEvidence: 0,
       inReview: 0,
@@ -152,7 +153,6 @@ describe('CasesService.counts', () => {
         cxrAvailable: true,
         cxrQualityAdequate: true,
         cxrInterpretation: 'Right upper zone opacity',
-        clinicalNotes: 'Cough for 3 weeks',
         outcome: null,
         adviceNaat: false,
         adviceRepeatCxr: false,
@@ -166,7 +166,7 @@ describe('CasesService.counts', () => {
       },
     };
     interface Got {
-      draft?: { notes: string };
+      draft?: { interpretationText: string };
       listedOn: string;
       status: string;
     }
@@ -198,7 +198,7 @@ describe('CasesService.counts', () => {
           status: 'pending',
         }),
       );
-      expect(got!.draft!.notes).toBe('Cough for 3 weeks');
+      expect(got!.draft!.interpretationText).toBe('Right upper zone opacity');
     });
 
     it('beneficiary carries no visitCode by default; assessments waits for it and uses the visitCode it returns', () => {
@@ -277,7 +277,6 @@ describe('CasesService.counts', () => {
       cxrQualityAdequate: true,
       interpretationOptions: [],
       interpretationText: '',
-      notes: '',
       outcome: null,
       advice: [],
       otherInvestigationDetails: '',
@@ -359,7 +358,6 @@ describe('CasesService.counts', () => {
       cxrQualityAdequate: true,
       interpretationOptions: [],
       interpretationText: 'Right upper zone opacity',
-      notes: 'Cough for 3 weeks',
       outcome: null,
       advice: [],
       otherInvestigationDetails: '',
@@ -375,7 +373,6 @@ describe('CasesService.counts', () => {
         assessmentDate: '2026-11-27',
         cxrQualityAdequate: true,
         cxrInterpretation: 'Right upper zone opacity',
-        clinicalNotes: 'Cough for 3 weeks',
       });
       expect(req.request.headers.has('X-Skip-Error-Dialog')).toBeFalse();
       req.flush({ statusCode: 200, message: 'Draft saved', data: { caseID: 54 } });
@@ -396,7 +393,6 @@ describe('CasesService.counts', () => {
           {
             ...form,
             interpretationText: 'Hazy shadow, not clear',
-            notes: 'Symptoms present but X-ray not conclusive',
             outcome: 'inconclusive',
             advice: ['naat', 'other'],
             otherInvestigationDetails: 'CBC and ESR',
@@ -412,7 +408,6 @@ describe('CasesService.counts', () => {
         assessmentDate: '2026-11-27',
         cxrQualityAdequate: true,
         cxrInterpretation: 'Hazy shadow, not clear',
-        clinicalNotes: 'Symptoms present but X-ray not conclusive',
         outcome: 'INCONCLUSIVE',
         advice: ['NAAT', 'OTHER_INVESTIGATIONS'],
         otherInvestigationDetails: 'CBC and ESR',
@@ -443,6 +438,16 @@ describe('CasesService.counts', () => {
       expect(http.expectOne(draftUrl).request.headers.has('X-Skip-Error-Dialog')).toBeFalse();
       service.submitAssessment('54', form, 9050471001).subscribe();
       expect(http.expectOne(submitUrl).request.headers.has('X-Skip-Error-Dialog')).toBeFalse();
+    });
+
+    it('sends fromCXRAssessment as a query parameter, never in the body', () => {
+      const fromCxr = { ...form, fromCXRAssessment: true as const };
+      service.saveDraft('54', fromCxr, 9050471001).subscribe();
+      service.submitAssessment('54', fromCxr, 9050471001).subscribe();
+      for (const url of [draftUrl, submitUrl]) {
+        const { request } = http.expectOne(`${url}?fromCXRAssessment=true`);
+        expect(request.body.fromCXRAssessment).toBeUndefined();
+      }
     });
 
     it('submitAssessment adds xrayExternalOrderID only when given (submit only, never the draft)', () => {

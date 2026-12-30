@@ -63,12 +63,20 @@ const NOTHING = 'Nothing Relevant Reported';
         <dd>{{ v(s().pulse, 'bpm') }}</dd>
       </div>
       <div>
+        <dt class="text-xs text-muted-foreground">SpO2</dt>
+        <dd>{{ v(s().spo2, '%') }}</dd>
+      </div>
+      <div>
         <dt class="text-xs text-muted-foreground">Systolic / Diastolic BP</dt>
         <dd>{{ v(s().systolic) }} / {{ v(s().diastolic, 'mmHg') }}</dd>
       </div>
       <div>
         <dt class="text-xs text-muted-foreground">Random blood sugar</dt>
         <dd>{{ v(s().randomBloodSugar, 'mg/dL') }}</dd>
+      </div>
+      <div>
+        <dt class="text-xs text-muted-foreground">Haemoglobin</dt>
+        <dd>{{ v(s().haemoglobin, 'g/dL') }}</dd>
       </div>
       <div>
         <dt class="text-xs text-muted-foreground">HIV status</dt>

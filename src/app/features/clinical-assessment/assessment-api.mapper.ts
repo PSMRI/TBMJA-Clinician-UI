@@ -29,17 +29,36 @@ import {
   AssessmentRecord,
   ImageMarks,
   Outcome,
+  StructuredFindings,
 } from '../../core/models/case.model';
 
 // ---- Clinical Assessment API: POST clinicalAssessment/case/{caseID}/assessment/{draft|submit} ----
 
-export type ApiOutcome = 'NORMAL' | 'SUGGESTIVE_OF_TB' | 'NOT_SUGGESTIVE_OF_TB' | 'INCONCLUSIVE';
+export type ApiOutcome =
+  | 'NORMAL'
+  | 'SUGGESTIVE_OF_TB'
+  | 'NOT_SUGGESTIVE_OF_TB'
+  | 'INCONCLUSIVE'
+  | 'NO_SIGNIFICANT_ABNORMALITY'
+  | 'PULMONARY_TB'
+  | 'EPTB'
+  | 'PULMONARY_AND_EPTB'
+  | 'OTHER_RESPIRATORY'
+  | 'OTHER_NON_RESPIRATORY'
+  | 'FURTHER_EVALUATION_REQUIRED';
 
 export const OUTCOME_TO_API: Record<Outcome, ApiOutcome> = {
   normal: 'NORMAL',
   'abnormal-tb': 'SUGGESTIVE_OF_TB',
   'abnormal-not-tb': 'NOT_SUGGESTIVE_OF_TB',
   inconclusive: 'INCONCLUSIVE',
+  'no-abnormality': 'NO_SIGNIFICANT_ABNORMALITY',
+  'pulmonary-tb': 'PULMONARY_TB',
+  eptb: 'EPTB',
+  'pulmonary-and-eptb': 'PULMONARY_AND_EPTB',
+  'other-respiratory': 'OTHER_RESPIRATORY',
+  'other-non-respiratory': 'OTHER_NON_RESPIRATORY',
+  'further-evaluation': 'FURTHER_EVALUATION_REQUIRED',
 };
 
 /**
@@ -64,8 +83,14 @@ export interface AssessmentBody {
   assessmentDate: string;
   cxrQualityAdequate?: boolean;
   cxrInterpretation?: string;
-  clinicalNotes?: string;
+  cxrInterpretationCategories?: string;
+  cxrInterpretationSubOptions?: string;
+  cxrOtherFindings?: string;
+  severityGrade?: string;
+  abnormalityLocationOtherSites?: string;
   outcome?: ApiOutcome;
+  outcomeSubConditions?: string[];
+  otherNonRespiratoryCondition?: string;
   advice?: string[];
   otherInvestigationDetails?: string;
   remarks?: string;
@@ -102,8 +127,8 @@ export function interpretationText(
 /**
  * The API's three body shapes, built from the form's values (empty values are left out):
  *  - CXR quality NOT adequate -> only assessmentDate, cxrQualityAdequate: false and remarks
- *  - outcome INCONCLUSIVE     -> interpretation, notes, outcome, advice (+ details); NO remarks
- *  - any other outcome        -> interpretation, notes, outcome, remarks
+ *  - outcome INCONCLUSIVE     -> interpretation, outcome, advice (+ details), remarks
+ *  - any other outcome        -> interpretation, outcome, remarks
  * The same builder serves drafts (whatever is filled in so far) and the final submit.
  */
 export function toAssessmentBody(
@@ -139,9 +164,9 @@ function assessmentFields(p: AssessmentPayload, visitCode: number): AssessmentBo
   }
 
   if (typeof p.cxrQualityAdequate === 'boolean') body.cxrQualityAdequate = p.cxrQualityAdequate;
+  if (p.findings) return structuredFields(body, p, p.findings);
   const interpretation = interpretationText(p);
   if (interpretation) body.cxrInterpretation = interpretation;
-  if (p.notes.trim()) body.clinicalNotes = p.notes.trim();
   if (p.outcome) body.outcome = OUTCOME_TO_API[p.outcome];
 
   if (p.outcome === 'inconclusive') {
@@ -149,10 +174,104 @@ function assessmentFields(p: AssessmentPayload, visitCode: number): AssessmentBo
     if (p.advice.includes('other') && p.otherInvestigationDetails.trim()) {
       body.otherInvestigationDetails = p.otherInvestigationDetails.trim();
     }
-  } else if (remarks) {
-    body.remarks = remarks;
   }
+  if (remarks) body.remarks = remarks;
   return body;
+}
+
+/** The coded form: no free-text interpretation; advice and remarks go with any outcome. */
+function structuredFields(
+  body: AssessmentBody,
+  p: AssessmentPayload,
+  f: StructuredFindings,
+): AssessmentBody {
+  if (f.categories.length) {
+    body.cxrInterpretationCategories = JSON.stringify(f.categories);
+    const details: Record<string, unknown> = {};
+    const locations: Record<string, string[]> = {};
+    const otherSites: Record<string, string> = {};
+    for (const code of f.categories) {
+      if (f.subOptions[code]?.length) details[code] = f.subOptions[code];
+      if (!f.locations[code]?.length) continue;
+      locations[code] = f.locations[code];
+      if (locations[code].includes('OTHER_SITES') && f.otherSites[code]) {
+        otherSites[code] = f.otherSites[code];
+      }
+    }
+    if (Object.keys(locations).length) details[LOCATION_KEY] = locations;
+    if (Object.keys(otherSites).length) {
+      body.abnormalityLocationOtherSites = JSON.stringify(otherSites);
+    }
+    if (Object.keys(details).length) body.cxrInterpretationSubOptions = JSON.stringify(details);
+    if (f.categories.includes('OTHER_FINDINGS') && f.otherFindings) {
+      body.cxrOtherFindings = f.otherFindings;
+    }
+  }
+  if (f.severityGrade) body.severityGrade = f.severityGrade;
+  if (p.outcome) body.outcome = OUTCOME_TO_API[p.outcome];
+  if (f.subConditions.length) body.outcomeSubConditions = f.subConditions;
+  if (f.otherNonRespiratory) body.otherNonRespiratoryCondition = f.otherNonRespiratory;
+  if (f.adviceNone) body.advice = ['NONE'];
+  else if (p.advice.length) body.advice = p.advice.map((a) => ADVICE_TO_API[a]);
+  if (p.otherInvestigationDetails.trim()) {
+    body.otherInvestigationDetails = p.otherInvestigationDetails.trim();
+  }
+  if (p.remarks.trim()) body.remarks = p.remarks.trim();
+  return body;
+}
+
+/** Key of the per-finding locations inside `cxrInterpretationSubOptions`. */
+const LOCATION_KEY = 'abnormalityLocation';
+
+const parseJson = (raw: string | null | undefined): unknown => {
+  try {
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+const strings = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+
+const record = (v: unknown): Record<string, unknown> =>
+  v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+const stringLists = (v: unknown): Record<string, string[]> =>
+  Object.fromEntries(
+    Object.entries(record(v))
+      .filter(([, x]) => Array.isArray(x))
+      .map(([k, x]) => [k, strings(x)]),
+  );
+
+/** The coded fields of a saved assessment; undefined when it has none (CXR form, older records). */
+function findingsFromApi(a: ApiAssessmentDraft): StructuredFindings | undefined {
+  const { [LOCATION_KEY]: locationsRaw, ...details } = record(
+    parseJson(a.cxrInterpretationSubOptions),
+  );
+  const locations = stringLists(locationsRaw);
+  const rawSites = a.abnormalityLocationOtherSites ?? '';
+  const parsedSites = record(parseJson(rawSites));
+  const otherSites = Object.fromEntries(
+    Object.entries(parsedSites).filter((x): x is [string, string] => typeof x[1] === 'string'),
+  );
+  // Older records: one flat list and plain text, not tied to any finding.
+  const earlier = {
+    locations: Object.keys(locations).length ? [] : [...(a.abnormalityLocations ?? [])],
+    otherSites: Object.keys(parsedSites).length ? '' : rawSites,
+  };
+  const f: StructuredFindings = {
+    categories: strings(parseJson(a.cxrInterpretationCategories)),
+    subOptions: stringLists(details),
+    otherFindings: a.cxrOtherFindings ?? '',
+    severityGrade: a.severityGrade ?? '',
+    locations,
+    otherSites,
+    ...(earlier.locations.length || earlier.otherSites ? { earlierLocations: earlier } : {}),
+    subConditions: [...(a.outcomeSubConditions ?? [])],
+    otherNonRespiratory: a.otherNonRespiratoryCondition ?? '',
+    ...(a.adviceNone ? { adviceNone: true } : {}),
+  };
+  const filled = Object.values(f).some((v) => (typeof v === 'object' ? Object.keys(v).length : v));
+  return filled ? f : undefined;
 }
 
 /** `data` of a successful submit, plus the server's message. */
@@ -190,7 +309,9 @@ export function assessmentToPayload(a: ApiAssessmentDraft): AssessmentPayload {
   if (a.adviceRepeatCxr) advice.push('repeat-cxr');
   if (a.adviceReferHigherCentre) advice.push('refer-specialist');
   if (a.adviceOtherInvestigations) advice.push('other');
+  const findings = findingsFromApi(a);
   return {
+    ...(findings ? { findings } : {}),
     assessmentDate: a.assessmentDate,
     // Keep the persisted value: null (no CXR, field omitted on save) stays distinct from an
     // explicit false (image rated inadequate).
@@ -198,7 +319,6 @@ export function assessmentToPayload(a: ApiAssessmentDraft): AssessmentPayload {
     // The API stores one string; the form's chips cannot be recovered from it, so it is shown as text.
     interpretationOptions: [],
     interpretationText: a.cxrInterpretation ?? '',
-    notes: a.clinicalNotes ?? '',
     outcome: outcomeFromApi(a.outcome ?? undefined),
     advice,
     otherInvestigationDetails: a.otherInvestigationDetails ?? '',

@@ -27,11 +27,19 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { ADVICE_LABELS, OUTCOME_LABELS } from '../../core/models/case.model';
+import { ADVICE_LABELS, OUTCOME_LABELS, Outcome } from '../../core/models/case.model';
 import { FormsModule } from '@angular/forms';
+import { NgTemplateOutlet } from '@angular/common';
 import { ZardToggleGroupImports } from 'Common-UI/v2/ui/toggle-group';
 import { DashboardService } from './dashboard.service';
-import { DashboardData, PERIODS, Period, VillageOption, periodRange } from './dashboard.util';
+import {
+  DashboardData,
+  Indicator,
+  PERIODS,
+  Period,
+  VillageOption,
+  periodRange,
+} from './dashboard.util';
 import { SPLIT_COLORS, SPLIT_LABELS, SplitBarComponent, SplitBy } from './split-bar.component';
 import { ZardButtonComponent } from 'Common-UI/v2/ui/button';
 import { ZardFormImports } from 'Common-UI/v2/ui/form';
@@ -47,6 +55,7 @@ import { ZardSelectImports } from 'Common-UI/v2/ui/select';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     FormsModule,
+    NgTemplateOutlet,
     ZardToggleGroupImports,
     SplitBarComponent,
     ZardButtonComponent,
@@ -131,47 +140,73 @@ import { ZardSelectImports } from 'Common-UI/v2/ui/select';
         }
       </div>
 
-      <div class="mt-4 grid gap-4 lg:grid-cols-2">
-        <section class="rounded-lg border bg-card p-5">
-          <h2 class="text-sm font-medium text-muted-foreground">Clinical outcome</h2>
-          <p class="text-xs text-muted-foreground">
-            Share of assessed cases by outcome ({{ outcomeTotal(d) }} total)
-          </p>
-          <ul class="mt-4 grid gap-4">
-            @for (o of d.outcomes; track o.outcome) {
-              <li>
-                <div class="mb-1 flex items-baseline justify-between text-sm">
-                  <span>{{ outcomeLabels[o.outcome] }}</span>
-                  <span class="tabular-nums"
-                    ><span class="font-semibold">{{ pct(o.pct) }}</span>
-                    <span class="text-muted-foreground"> · {{ o.n }}</span></span
-                  >
-                </div>
-                <app-split-bar [b]="o.breakdown" [by]="split()" [widthPct]="o.pct ?? 0" />
-              </li>
-            }
-          </ul>
-        </section>
+      <ng-template #list let-rows="rows">
+        <ul class="mt-4 grid gap-4">
+          @for (r of rows; track r.label) {
+            <li>
+              <div class="mb-1 flex items-baseline justify-between gap-3 text-sm">
+                <span class="min-w-0 break-words">{{ r.label }}</span>
+                <span class="shrink-0 tabular-nums"
+                  ><span class="font-semibold">{{ r.n }}</span>
+                  <span class="text-muted-foreground"> · {{ pct(r.pct) }}</span></span
+                >
+              </div>
+              <app-split-bar [b]="r.breakdown" [by]="split()" [widthPct]="r.pct ?? 0" />
+            </li>
+          } @empty {
+            <li class="text-sm text-muted-foreground">Nothing recorded.</li>
+          }
+        </ul>
+      </ng-template>
 
+      <div class="mt-4 grid items-start gap-4 lg:grid-cols-2">
+        <section class="rounded-lg border bg-card p-5">
+          <h2 class="text-sm font-medium text-muted-foreground">Assessment outcome / prognosis</h2>
+          <p class="text-xs text-muted-foreground">
+            Share of assessed cases by outcome ({{ total(d.outcomes) }} total)
+          </p>
+          <ng-container
+            [ngTemplateOutlet]="list"
+            [ngTemplateOutletContext]="{ rows: outcomeRows(d.outcomes) }"
+          />
+        </section>
+        <section class="rounded-lg border bg-card p-5">
+          <h2 class="text-sm font-medium text-muted-foreground">CXR assessment results</h2>
+          <p class="text-xs text-muted-foreground">
+            Outcomes from the CXR Assessment card ({{ total(d.cxrResults) }} total)
+          </p>
+          <ng-container
+            [ngTemplateOutlet]="list"
+            [ngTemplateOutletContext]="{ rows: outcomeRows(d.cxrResults) }"
+          />
+        </section>
+        <section class="rounded-lg border bg-card p-5">
+          <h2 class="text-sm font-medium text-muted-foreground">Chest X-ray abnormalities</h2>
+          <p class="text-xs text-muted-foreground">
+            Cases with each finding; a case can have more than one
+          </p>
+          <ng-container
+            [ngTemplateOutlet]="list"
+            [ngTemplateOutletContext]="{ rows: d.cxrAbnormalities }"
+          />
+        </section>
         <section class="rounded-lg border bg-card p-5">
           <h2 class="text-sm font-medium text-muted-foreground">Recommended advice</h2>
           <p class="text-xs text-muted-foreground">
             {{ d.anyAdvice.n }} cases ({{ pct(d.anyAdvice.pct) }}) have at least one next step
           </p>
-          <ul class="mt-4 grid gap-4">
-            @for (a of d.advice; track a.advice) {
-              <li>
-                <div class="mb-1 flex items-baseline justify-between text-sm">
-                  <span>{{ adviceLabels[a.advice] }}</span>
-                  <span class="tabular-nums"
-                    ><span class="font-semibold">{{ a.n }}</span>
-                    <span class="text-muted-foreground"> · {{ pct(a.pct) }}</span></span
-                  >
-                </div>
-                <app-split-bar [b]="a.breakdown" [by]="split()" [widthPct]="a.pct ?? 0" />
-              </li>
-            }
-          </ul>
+          <ng-container
+            [ngTemplateOutlet]="list"
+            [ngTemplateOutletContext]="{ rows: adviceRows(d) }"
+          />
+        </section>
+        <section class="rounded-lg border bg-card p-5">
+          <h2 class="text-sm font-medium text-muted-foreground">Severity grade of X-rays</h2>
+          <p class="text-xs text-muted-foreground">As entered by the specialist</p>
+          <ng-container
+            [ngTemplateOutlet]="list"
+            [ngTemplateOutletContext]="{ rows: gradeRows(d) }"
+          />
         </section>
       </div>
 
@@ -222,8 +257,6 @@ export class DashboardComponent {
     SPLIT_LABELS[this.split()].map((label, i) => ({ label, color: SPLIT_COLORS[i] })),
   );
 
-  protected readonly outcomeLabels = OUTCOME_LABELS;
-  protected readonly adviceLabels = ADVICE_LABELS;
   protected readonly periods = PERIODS;
   /** Bumped by Retry to reload with the same filters. */
   private readonly reload = signal(0);
@@ -291,8 +324,23 @@ export class DashboardComponent {
     ];
   }
 
-  protected outcomeTotal(d: DashboardData): number {
-    return d.outcomes.reduce((a, o) => a + o.n, 0);
+  protected total(rows: { n: number }[]): number {
+    return rows.reduce((a, r) => a + r.n, 0);
+  }
+
+  protected outcomeRows(rows: ({ outcome: Outcome } & Indicator)[]) {
+    return rows.map((r) => ({ ...r, label: OUTCOME_LABELS[r.outcome] }));
+  }
+
+  protected adviceRows(d: DashboardData) {
+    return d.advice.map((r) => ({
+      ...r,
+      label: r.advice === 'none' ? 'None' : ADVICE_LABELS[r.advice],
+    }));
+  }
+
+  protected gradeRows(d: DashboardData) {
+    return d.severityGrades.map((r) => ({ ...r, label: r.grade }));
   }
 
   protected pct(v: number | null): string {

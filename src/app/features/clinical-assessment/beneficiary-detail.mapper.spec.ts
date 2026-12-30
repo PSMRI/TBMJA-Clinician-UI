@@ -207,10 +207,10 @@ describe('toCase (real beneficiary response)', () => {
   it('builds the clinical summary from the latest screening', () => {
     expect(c.summary.tbSymptoms).toEqual([]); // every flag is false / null -> asymptomatic
     expect(c.summary.riskFactors).toEqual([
-      'Pregnancy',
       'Contact of known TB patients',
       'COPD',
       'COVID recovered patients',
+      'Pregnancy',
     ]);
     expect(c.summary.hivStatus).toBe('Positive');
     expect(c.summary.tbScreeningDate).toBe('2026-09-18T00:00:00');
@@ -359,6 +359,31 @@ describe('Clinical Summary field mapping', () => {
       bloodGlucoseRandom: null,
     };
     expect(withData({ vitals: [v] }).temperatureF).toBe(99.1);
+  });
+
+  it('SpO2 and haemoglobin come from vitals[0], and are undefined (a dash) when null or absent', () => {
+    const v = {
+      temperature: null,
+      pulseRate: null,
+      systolicBp: null,
+      diastolicBp: null,
+      bloodGlucoseRandom: null,
+    };
+    const s = withData({ vitals: [{ ...v, spo2: '98', hemoglobin: 12.5 }] });
+    expect([s.spo2, s.haemoglobin]).toEqual([98, 12.5]);
+    for (const vitals of [[], [{ ...v, spo2: null, hemoglobin: null }]]) {
+      const none = withData({ vitals });
+      expect([none.spo2, none.haemoglobin]).toEqual([undefined, undefined]);
+    }
+  });
+
+  it('lists risk factors alphabetically', () => {
+    const screening = { ...REAL.screenings[0], keyPopulationRiskFactors: 'Smoker, COPD, Alcohol' };
+    expect(withData({ screenings: [screening] }).riskFactors).toEqual([
+      'Alcohol',
+      'COPD',
+      'Smoker',
+    ]);
   });
 
   it('pulse, BP and random sugar come from generalExaminations[0] ...', () => {
@@ -510,7 +535,7 @@ describe('Clinical Summary field mapping', () => {
       screenings: [none],
       generalExaminations: [{ ...EXAM, keyPopulationRiskFactors: 'Smoker, DIABETES, ' }],
     });
-    expect(fromExam.riskFactors).toEqual(['Smoker', 'Diabetes']);
+    expect(fromExam.riskFactors).toEqual(['Diabetes', 'Smoker']);
     const fromJson = withData({
       screenings: [{ ...none, keyPopulationRiskFactors: '["NOT_APPLICABLE"]' }],
       generalExaminations: [{ ...EXAM, keyPopulationRiskFactors: '["COPD","NOT_APPLICABLE"]' }],
@@ -581,7 +606,6 @@ describe('review lock and saved assessments', () => {
     cxrAvailable: true,
     cxrQualityAdequate: true,
     cxrInterpretation: 'Right upper zone opacity',
-    clinicalNotes: 'Cough for 3 weeks',
     outcome: 'INCONCLUSIVE',
     adviceNaat: true,
     adviceRepeatCxr: false,
@@ -618,17 +642,17 @@ describe('review lock and saved assessments', () => {
       ...draft,
       assessmentID: 20,
       lastSavedAt: '2026-12-01T09:00:00',
-      clinicalNotes: 'older',
+      cxrInterpretation: 'older',
     };
     const newer = {
       ...draft,
       assessmentID: 21,
       lastSavedAt: undefined,
       assessmentDate: '2026-12-02',
-      clinicalNotes: 'newer',
+      cxrInterpretation: 'newer',
     };
     const c = toCase(REAL, {}, [older as never, newer as never]);
-    expect(c.draft?.notes).toBe('newer');
+    expect(c.draft?.interpretationText).toBe('newer');
     expect(c.assessmentVersions[0].id).toBe('21');
   });
 
@@ -640,7 +664,6 @@ describe('review lock and saved assessments', () => {
       cxrQualityAdequate: true,
       interpretationOptions: [],
       interpretationText: 'Right upper zone opacity',
-      notes: 'Cough for 3 weeks',
       outcome: 'inconclusive',
       advice: ['naat', 'other'],
       otherInvestigationDetails: 'CBC and ESR',
@@ -703,7 +726,7 @@ describe('review lock and saved assessments', () => {
       [draft, v2, v1],
     );
     expect(c.assessments.map((a) => a.visitNo)).toEqual([1, 2]);
-    expect(c.draft?.notes).toBe('Cough for 3 weeks');
+    expect(c.draft?.interpretationText).toBe('Right upper zone opacity');
     expect(c.hasDraft).toBeTrue();
   });
 });
@@ -877,7 +900,6 @@ describe('stored marks from the assessments call', () => {
       cxrAvailable: true,
       cxrQualityAdequate: true,
       cxrInterpretation: null,
-      clinicalNotes: null,
       outcome: null,
       adviceNaat: false,
       adviceRepeatCxr: false,

@@ -35,7 +35,18 @@ export type AreaType =
 /** Why the beneficiary was auto-listed (PRD "Listing Rules"). */
 export type ListingReason = 'cxr-abnormal-naat-negative' | 'cxr-not-possible' | 'child-3-14';
 
-export type Outcome = 'normal' | 'abnormal-tb' | 'abnormal-not-tb' | 'inconclusive';
+/** The CXR Assessment card's four outcomes. */
+export type CxrOutcome = 'normal' | 'abnormal-tb' | 'abnormal-not-tb' | 'inconclusive';
+/** The outcomes of the Clinical Assessment / Referrals form. */
+export type ClinicalOutcome =
+  | 'no-abnormality'
+  | 'pulmonary-tb'
+  | 'eptb'
+  | 'pulmonary-and-eptb'
+  | 'other-respiratory'
+  | 'other-non-respiratory'
+  | 'further-evaluation';
+export type Outcome = CxrOutcome | ClinicalOutcome;
 export type Advice = 'naat' | 'repeat-cxr' | 'refer-specialist' | 'other';
 
 export const OUTCOME_LABELS: Record<Outcome, string> = {
@@ -43,6 +54,13 @@ export const OUTCOME_LABELS: Record<Outcome, string> = {
   'abnormal-tb': 'Abnormal - Suggestive of TB',
   'abnormal-not-tb': 'Abnormal - Not Suggestive of TB',
   inconclusive: 'Assessment inconclusive / additional information required',
+  'no-abnormality': 'No significant clinical abnormality identified',
+  'pulmonary-tb': 'Pulmonary TB',
+  eptb: 'Extrapulmonary TB (EPTB)',
+  'pulmonary-and-eptb': 'Both pulmonary and extrapulmonary TB',
+  'other-respiratory': 'Other respiratory condition',
+  'other-non-respiratory': 'Other non-respiratory condition',
+  'further-evaluation': 'Further evaluation required / Diagnosis inconclusive',
 };
 
 export const ADVICE_LABELS: Record<Advice, string> = {
@@ -67,11 +85,13 @@ export interface CaseCounts {
   reReviewWithNewEvidence: number;
   inReview: number;
   completed: number;
+  /** Referred beneficiaries: the Referrals card's total. */
+  referHc: number;
 }
 
 // ---- Clinical Assessment API: POST clinicalAssessment/list --------------------------------
 
-export type ApiCaseTab = 'PENDING' | 'COMPLETED';
+export type ApiCaseTab = 'PENDING' | 'COMPLETED' | 'REFER_HC';
 export type ApiCaseType = 'INITIAL' | 'RE_REVIEW';
 export type ApiCaseSort = 'DATE_LISTED_OLDEST' | 'DATE_LISTED_NEWEST' | 'NAME_AZ';
 
@@ -416,13 +436,26 @@ export interface ApiAssessmentDraft {
   cxrAvailable: boolean;
   cxrQualityAdequate: boolean | null;
   cxrInterpretation: string | null;
-  clinicalNotes: string | null;
+  /** JSON-encoded string array of finding codes. */
+  cxrInterpretationCategories?: string | null;
+  /** JSON-encoded object: finding code -> sub-option codes, plus `abnormalityLocation`. */
+  cxrInterpretationSubOptions?: string | null;
+  /** Free text of the OTHER_FINDINGS category. */
+  cxrOtherFindings?: string | null;
+  severityGrade?: string | null;
+  /** Only on older records; locations are now inside `cxrInterpretationSubOptions`. */
+  abnormalityLocations?: string[] | null;
+  /** JSON-encoded object: finding code -> text of its other sites. */
+  abnormalityLocationOtherSites?: string | null;
+  outcomeSubConditions?: string[] | null;
+  otherNonRespiratoryCondition?: string | null;
   /** NORMAL | SUGGESTIVE_OF_TB | NOT_SUGGESTIVE_OF_TB | INCONCLUSIVE */
   outcome: string | null;
   adviceNaat: boolean;
   adviceRepeatCxr: boolean;
   adviceReferHigherCentre: boolean;
   adviceOtherInvestigations: boolean;
+  adviceNone?: boolean | null;
   otherInvestigationDetails: string | null;
   remarks: string | null;
   resultingStatus: string | null;
@@ -499,7 +532,7 @@ export interface ApiVital {
   bloodGlucoseRandom: number | null;
   bloodGlucose2hrPp?: number | null;
   diabeticStatus?: string | null;
-  spo2?: string | null;
+  spo2?: string | number | null;
   hemoglobin?: number | null;
 }
 
@@ -672,9 +705,11 @@ export interface ClinicalSummary {
   bmi?: number;
   temperatureF?: number;
   pulse?: number;
+  spo2?: number;
   systolic?: number;
   diastolic?: number;
   randomBloodSugar?: number;
+  haemoglobin?: number;
   chiefComplaints: ChiefComplaint[];
   /** Only symptoms/history answered "Yes" at screening (PRD). Empty => "Asymptomatic". */
   tbSymptoms: string[];
@@ -747,13 +782,35 @@ export interface CxrAnnotationRequest {
   annotations: Pick<ImageAnnotation, 'id' | 'tool' | 'comment' | 'shape'>[];
 }
 
+/** The coded fields of the Clinical Assessment / Referrals form. */
+export interface StructuredFindings {
+  categories: string[];
+  /** Finding code -> selected sub-option codes. */
+  subOptions: Record<string, string[]>;
+  otherFindings: string;
+  severityGrade: string;
+  /** Finding code -> location codes of that finding. */
+  locations: Record<string, string[]>;
+  /** Finding code -> text for its OTHER_SITES location. */
+  otherSites: Record<string, string>;
+  /** Read only: locations saved before they belonged to a finding. */
+  earlierLocations?: { locations: string[]; otherSites: string };
+  subConditions: string[];
+  otherNonRespiratory: string;
+  /** "None" was ticked under Recommended advice. */
+  adviceNone?: boolean;
+}
+
 export interface AssessmentPayload {
+  /** Present for the Clinical Assessment / Referrals form; absent for the CXR form. */
+  findings?: StructuredFindings;
+  /** Set by the CXR Assessment card's form. */
+  fromCXRAssessment?: true;
   /** yyyy-mm-dd */
   assessmentDate: string;
   cxrQualityAdequate: boolean | null;
   interpretationOptions: string[];
   interpretationText: string;
-  notes: string;
   outcome: Outcome | null;
   advice: Advice[];
   otherInvestigationDetails: string;

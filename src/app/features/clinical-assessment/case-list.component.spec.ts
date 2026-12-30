@@ -32,6 +32,7 @@ const COUNTS: CaseCounts = {
   total: 57,
   pending: 57,
   pendingInitial: 55,
+  referHc: 0,
   pendingReReview: 2,
   reReviewWithNewEvidence: 0,
   inReview: 0,
@@ -66,7 +67,7 @@ const apiCase = (id: number, name: string, xray = 'ABNORMAL'): ApiCase => ({
 
 function setup(
   page: CaseListPage,
-  section: 'all' | 'cxr' = 'all',
+  section: 'all' | 'cxr' | 'referral' = 'all',
   mark: () => Observable<unknown> = () => of(null),
 ) {
   const requests: CaseListRequest[] = [];
@@ -207,6 +208,23 @@ describe('CaseListComponent (server-driven)', () => {
     const { requests, countsAsked } = setup(page);
     expect(requests[0]).toEqual(jasmine.objectContaining({ aiInvalidCxr: false }));
     expect(countsAsked).toEqual([false]);
+  });
+
+  it('Referrals asks for tab REFER_HC and shows no status tabs or sub-tabs', () => {
+    const { el, requests, countsAsked } = setup(page, 'referral');
+    expect(requests[0]).toEqual({
+      tab: 'REFER_HC',
+      type: null,
+      sort: 'DATE_LISTED_NEWEST',
+      vanID: null,
+      aiInvalidCxr: false,
+      search: null,
+      page: 0,
+      size: 20,
+    });
+    expect(el.querySelector('[role="tablist"]')).toBeNull();
+    expect(el.querySelectorAll('app-case-card').length).toBe(2);
+    expect(countsAsked).toEqual([]);
   });
 
   it('CXR Assessment sends aiInvalidCxr: true to the list and to the counts API', () => {

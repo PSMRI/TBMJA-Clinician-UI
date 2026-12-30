@@ -35,6 +35,7 @@ import {
 import { AuthService } from '../../core/services/auth.service';
 import { CaseDetailComponent } from './case-detail.component';
 import { buildCase } from '../../testing/case-fixtures';
+import { AssessmentPayload } from '../../core/models/case.model';
 import { CasesService } from './cases.service';
 
 const record = (n: number, over: Partial<AssessmentRecord> = {}): AssessmentRecord => ({
@@ -47,7 +48,6 @@ const record = (n: number, over: Partial<AssessmentRecord> = {}): AssessmentReco
   cxrQualityAdequate: true,
   interpretationOptions: [],
   interpretationText: `Interpretation of visit ${n}`,
-  notes: `Notes of visit ${n} with enough characters`,
   outcome: 'inconclusive',
   advice: ['naat'],
   otherInvestigationDetails: '',
@@ -95,7 +95,7 @@ describe('CaseDetailComponent - visit dropdown', () => {
   let calls: string[] = [];
   let sent: Record<string, unknown[]> = {};
 
-  async function open(c: Case) {
+  async function open(c: Case, section?: 'cxr' | 'referral') {
     asked = [];
     calls = [];
     sent = {};
@@ -139,6 +139,7 @@ describe('CaseDetailComponent - visit dropdown', () => {
     });
     fixture = TestBed.createComponent(CaseDetailComponent);
     fixture.componentRef.setInput('id', '1');
+    if (section) fixture.componentRef.setInput('section', section);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -389,12 +390,40 @@ describe('CaseDetailComponent - visit dropdown', () => {
     const c = openCase();
     c.status = 'completed';
     c.pendingType = undefined;
-    await open(c);
+    await open(c, 'cxr');
     expect(forms().length).toBe(1);
-    expect((forms()[0].querySelector('#notes') as HTMLTextAreaElement).value).toBe(
-      'Notes of visit 2 with enough characters',
+    expect((forms()[0].querySelector('#interpretationText') as HTMLTextAreaElement).value).toBe(
+      'Interpretation of visit 2',
     );
     expect(labels(forms()[0])).not.toContain('Submit');
     expect(el().textContent).toContain('Submitted by Dr. 2');
+  });
+
+  it('only the CXR Assessment card keeps the free-text form', async () => {
+    for (const section of [undefined, 'referral', 'cxr'] as const) {
+      TestBed.resetTestingModule();
+      await open(openCase(), section);
+      const cxr = section === 'cxr';
+      expect(!!el().querySelector('app-assessment-form')).toBe(cxr);
+      expect(!!el().querySelector('app-structured-assessment-form')).toBe(!cxr);
+    }
+  });
+
+  it('Save draft says why nothing is saved when the case has no visit code', async () => {
+    await open({ ...openCase(), visitCode: null }, 'cxr');
+    press('Save draft');
+    fixture.detectChanges();
+    expect(calls).toEqual([]);
+    expect(el().textContent).toContain('no visit to save the draft against');
+  });
+
+  it('marks both calls as coming from the CXR Assessment card, and only there', async () => {
+    for (const section of ['cxr', 'referral'] as const) {
+      TestBed.resetTestingModule();
+      await open(openCase(), section);
+      press('Save draft');
+      const payload = sent['draft'][1] as AssessmentPayload;
+      expect(payload.fromCXRAssessment).toBe(section === 'cxr' ? true : undefined);
+    }
   });
 });
